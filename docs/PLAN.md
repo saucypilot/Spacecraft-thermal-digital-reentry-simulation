@@ -447,16 +447,22 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 
 ## 9. Delivery phases (checklist — update as work proceeds)
 
-### Phase 0 — Documentation & repo hygiene  ☐
+### Phase 0 — Documentation & repo hygiene  ☑
 - [x] `docs/PLAN.md` (this file) + evidence in `docs/verification/`
-- [ ] `.gitignore` (node_modules, dist, dist-electron, release, artifacts, *.log, .DS_Store)
-- [ ] Initial commit after scaffold (local only; **never push** unless asked)
+- [x] `.gitignore` (node_modules, dist, dist-electron, release, artifacts, *.log, .DS_Store)
+- [x] Initial commit after scaffold (local only; **never push** unless asked)
 
-### Phase 1 — Scaffold & cockpit shell  ☐
-- [ ] package.json (pinned versions, scripts), tsconfigs, vite config, electron-builder.yml, index.html (CSP), scripts/dev.mjs
-- [ ] electron/main.ts (window, dev/prod load, preload, menu minimal), electron/preload.ts (`reentry` API)
-- [ ] App shell: TopBar, three panel placeholders, Timeline placeholder, MissionDrawer skeleton, tokens/base CSS, Logo, PanelHeader, icons
-- [ ] Electron TS CJS build works; `npm run dev`, `npm run build`, `npm start`, `npm run typecheck` pass; window opens without console errors
+### Phase 1 — Scaffold & cockpit shell  ☑
+- [x] package.json (pinned versions, scripts), tsconfigs, vite config, electron-builder.yml, index.html, scripts/dev.mjs, scripts/smoke.mjs
+- [x] electron/main.ts (window, dev/prod load, `app://` protocol, preload, IPC save/open, smoke hook), electron/preload.ts (`reentry` API)
+- [x] App shell: TopBar, three panel placeholders (CloseupViewport, EarthViewport, TelemetryPanel), Timeline placeholder, MissionDrawer skeleton, tokens/base/app CSS, Logo, PanelHeader, icons, maximize toggle + Esc handling
+- [x] Electron TS CJS build works; `npm run dev`, `npm run build`, `npm run smoke`, `npm run typecheck` pass; window opens with zero console errors
+
+**Phase 1 notes (deviations from plan text):**
+- `tsconfig.electron.json` uses `module: Node16` / `moduleResolution: Node16` (TS 7 removed `node10` resolution); emits CommonJS because package.json has no `"type": "module"`.
+- Vite config is `vite.config.mts` (not `.ts`) to avoid Vite's ESM-in-CJS config warning without making the package ESM.
+- Production renderer is served from a custom privileged `app://reentry` scheme (not `file://`); strict CSP is injected only in production builds. Verified working with zero console warnings.
+- `scripts/smoke.mjs` currently captures `artifacts/smoke/shell.png` + `shell.json` via the main-process `REENTRY_SMOKE_OUT` hook; it will grow into the full E2E driver in Phase 7.
 
 ### Phase 2 — Physics core & worker  ☐
 - [ ] `src/physics/*` per §4 (constants, units, types, atmosphere, aero, heating, trajectory, tps, events, presets, simulate, worker)
@@ -533,4 +539,5 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 
 - **2026-12-27 — Planning complete.** Requirements Q&A finalized (cross-platform, reduced-order Earth capsule, dark cockpit, three-screen layout, slide-over setup drawer, 3D globe + trajectory middle view).
 - **2026-12-27 — Verification spikes passed** (see §2): Electron 45.8.2 + Vite 8.4.6 + React 19.3.1 + Three 0.188.0 + TS 7.1.2 + Vitest 5.1.2 + electron-builder 26.18.0; real-GPU WebGL2; two simultaneous viewports 58 fps; module worker in dev and packaged asar; NSIS installer produced. Evidence in `docs/verification/`.
-- Next: Phase 0/1 — repo scaffold.
+- **2026-12-27 — Phase 0/1 complete.** Scaffold + cockpit shell implemented and verified: `npm run typecheck` ✓, `npm run build` ✓ (renderer 238 kB JS / 17 kB CSS), `npm run smoke` ✓ (3 panels measured 512/445/467 px wide at 1426×827, no console errors/warnings, preload bridge present, production CSP + `app://` protocol working), `npm run dev` ✓ (Vite 200, Electron window opens, no warnings). Screenshot: `artifacts/smoke/shell.png`. Shell is still static placeholders (no physics, store, or Three.js yet).
+- Next: Phase 2 — physics core, worker, presets, and unit tests.
