@@ -243,9 +243,11 @@ For cell `(u, φ)`: `θ = u·θ_c`; windward azimuth `φ=0`; with angle of attac
 
 | id | label | ρ (kg/m³) | k (W/m·K) | cp (J/kg·K) | ε | T_ablate (K) | h_eff (MJ/kg) | default thickness |
 |---|---|---|---|---|---|---|---|---|
-| avcoat | Avcoat-like charring ablator | 560 | 0.26 | 1600 | 0.90 | 3000 | 25 | 30 mm |
-| pica | PICA-like low-density ablator | 270 | 0.06 | 1500 | 0.90 | 3300 | 28 | 50 mm |
-| carbon-phenolic | Carbon-phenolic | 1450 | 0.55 | 1300 | 0.85 | 3500 | 35 | 24 mm |
+| avcoat | Avcoat-like charring ablator | 560 | 0.26 | 1600 | 0.90 | 1800 | 25 | 30 mm |
+| pica | PICA-like low-density ablator | 270 | 0.06 | 1500 | 0.90 | 1700 | 28 | 50 mm |
+| carbon-phenolic | Carbon-phenolic | 1450 | 0.55 | 1300 | 0.85 | 2250 | 35 | 24 mm |
+
+**Phase 2 calibration:** these `T_ablate` values are *effective charring-ablation surface clamps*, not certified material limits or carbon-sublimation temperatures. The originally proposed 3000/3300/3500 K values radiated more heat (`εσT⁴`) than the nominal LEO/Apollo incident flux and produced zero recession, contradicting §4.8. The clamp and recession equations remain unchanged. Carbon-phenolic need not ablate on the low-energy LEO case.
 
 Insulation: ρ=140, k=0.05, cp=1100, ε=0.85. Structure: ρ=2700, k=160, cp=900, ε=0.85. Char properties from ablator as above. Initial temperature 300 K.
 
@@ -259,9 +261,9 @@ Emitted in time order: `entry-interface` (t=0, info), `peak-heating` (heat), `pe
 
 | id | label | V₀ (m/s) | γ₀ (°) | altitude | mass | Rn / base radius | L/D | bank | α | TPS |
 |---|---|---|---|---|---|---|---|---|---|---|
-| apollo-lunar | Apollo lunar return | 11000 | −6.5 | 120 km | 5400 kg | 4.69 m / 1.95 m | 0.35 | 60° | 8° | Avcoat 30 mm |
-| leo-return | LEO station return | 7600 | −1.8 | 120 km | 8000 kg | 4.0 m / 1.80 m | 0.25 | 0° | 3° | Avcoat 25 mm |
-| skip-entry | Lifting skip entry | 11000 | −5.8 | 122 km | 5500 kg | 4.2 m / 1.85 m | 0.40 | schedule (tuned) | 8° | Avcoat 34 mm |
+| apollo-lunar | Apollo lunar return | 11000 | −6.2 | 120 km | 5400 kg | 4.69 m / 1.95 m | 0.35 | 60° | 8° | Avcoat 30 mm |
+| leo-return | LEO station return | 7600 | −0.55 | 120 km | 8000 kg | 4.0 m / 1.80 m | 0.25 | 0° | 3° | Avcoat 25 mm |
+| skip-entry | Lifting skip entry | 11000 | −5.55 | 122 km | 5500 kg | 4.2 m / 1.85 m | 0.40 | 70° at 0 s → 5° at 23 s → 85° at 42 s | 8° | Avcoat 34 mm |
 
 Entry sites (lat, lon, heading): apollo-lunar `(15°, −155°, 55°)`; leo-return `(5°, −120°, 70°)`; skip-entry `(20°, −165°, 60°)`.
 
@@ -464,11 +466,19 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - Production renderer is served from a custom privileged `app://reentry` scheme (not `file://`); strict CSP is injected only in production builds. Verified working with zero console warnings.
 - `scripts/smoke.mjs` currently captures `artifacts/smoke/shell.png` + `shell.json` via the main-process `REENTRY_SMOKE_OUT` hook; it will grow into the full E2E driver in Phase 7.
 
-### Phase 2 — Physics core & worker  ☐
-- [ ] `src/physics/*` per §4 (constants, units, types, atmosphere, aero, heating, trajectory, tps, events, presets, simulate, worker)
-- [ ] Tune presets to §4.8 targets; calibrate radiative constant in code
-- [ ] Worker client (`src/physics/client.ts` or in store): request id, stale-result guard, error propagation
-- [ ] `tests/*` all green; a debug script/console prints key values for the 3 presets
+### Phase 2 — Physics core & worker  ☑
+- [x] `src/physics/*` per §4 (constants, units, types, atmosphere, aero, heating, trajectory, tps, events, presets, simulate, worker)
+- [x] Tune presets to §4.8 targets; calibrate radiative constant in code
+- [x] Worker client (`src/physics/client.ts` or in store): request id, stale-result guard, error propagation
+- [x] `tests/*` all green; a debug script/console prints key values for the 3 presets
+
+**Phase 2 notes:**
+- Additional modules: `sample.ts` (playback interpolation), `protocol.ts` (typed worker messages and transferable buffers), `client.ts` (latest-wins worker client), `export.ts` (pure CSV/JSON helpers; UI save/load wiring remains Phase 3).
+- `preset: 'custom'` is supported for edited scenarios. All scalar angles are radians internally; scenario entry angles are explicitly suffixed `Deg`. Surface/TPS snapshots include `t=0`, each full second and the final simulated scalar time.
+- Atmosphere layer pressures are integrated progressively for boundary continuity. Above 86 km, the 7 km scale-height density tail is continuous at the boundary. Radiative heating is forced to zero below 3 km/s in addition to the 1% cutoff.
+- Tuned nominal results (`node scripts/physics-report.mjs`, warm process): Apollo 653 s / 2.62 MW/m² / 7.44 g / 21.47 kPa / 6.55 mm recession; LEO 746 s / 0.78 MW/m² / 3.06 g / 0.92 mm; skip first dip 60.8 km, apex 85.5 km (+24.7 km), then terminal altitude ~10.2 km. No nominal breaches. Typical simulation wall time ~140–160 ms on this host after JIT warmup; the first cold invocation may be slower.
+- The integration terminates on the first of altitude ≤10 km, speed <180 m/s, or max time; Apollo reaches the speed condition around 11.3 km (rather than exactly 10 km). Skip reaches ~10.2 km. These are expected outcomes under §4.3's existing termination rule; the "drogue" event denotes termination, not necessarily altitude crossing.
+- Local surface equilibrium temperature/recession are an approximate per-cell visualization model; the 1-D stagnation TPS model drives the authoritative scalar back-face/recession values. Effective ablation temperatures in §4.6 are calibrated for nonzero nominal recession; this remains educational, not flight-qualified.
 
 ### Phase 3 — Data integration, telemetry, charts, timeline, export  ☐
 - [ ] zustand store (scenario, result, loading/error, drawer, maximizedPanel, view options) + PlaybackEngine + `usePlaybackTime`
@@ -540,4 +550,4 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - **2026-12-27 — Planning complete.** Requirements Q&A finalized (cross-platform, reduced-order Earth capsule, dark cockpit, three-screen layout, slide-over setup drawer, 3D globe + trajectory middle view).
 - **2026-12-27 — Verification spikes passed** (see §2): Electron 45.8.2 + Vite 8.4.6 + React 19.3.1 + Three 0.188.0 + TS 7.1.2 + Vitest 5.1.2 + electron-builder 26.18.0; real-GPU WebGL2; two simultaneous viewports 58 fps; module worker in dev and packaged asar; NSIS installer produced. Evidence in `docs/verification/`.
 - **2026-12-27 — Phase 0/1 complete.** Scaffold + cockpit shell implemented and verified: `npm run typecheck` ✓, `npm run build` ✓ (renderer 238 kB JS / 17 kB CSS), `npm run smoke` ✓ (3 panels measured 512/445/467 px wide at 1426×827, no console errors/warnings, preload bridge present, production CSP + `app://` protocol working), `npm run dev` ✓ (Vite 200, Electron window opens, no warnings). Screenshot: `artifacts/smoke/shell.png`. Shell is still static placeholders (no physics, store, or Three.js yet).
-- Next: Phase 2 — physics core, worker, presets, and unit tests.
+- **2026-12-29 — Phase 2 complete.** Physics core, worker protocol/client, sampling/export helpers, tuned presets, debug report and 25 Vitest cases implemented. `npm test` ✓ (6 files), `npm run typecheck` ✓, `npm run build` ✓. Three nominal presets satisfy §4.8 broad ranges with a real skip rebound; calibrated effective TPS ablation temperatures and documented terminal-speed behavior above. Next: Phase 3 — worker-backed store, playback, telemetry and charts, timeline, and export UI.
