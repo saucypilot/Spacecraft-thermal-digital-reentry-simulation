@@ -1,0 +1,38 @@
+.simulation-status {
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: rgb(4 6 10 / 65%);
+  color: var(--accent);
+  font-size: 14px;
+  animation: delayed-status 120ms step-end;
+}
+@keyframes delayed-status {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.error-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  background: #35151d;
+  color: var(--text);
+  font-size: 12px;
+  border-bottom: 1px solid var(--danger);
+}
+.error-banner span { flex: 1; }
+.about-dialog {
+  max-width: min(600px, 90vw);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 24px;
+  color: var(--text-dim);
+  background: var(--bg-2);
+  line-height: 1.6;
+}
+.about-dialog::backdrop { background: rgb(0 0 0 / 70%); }
+.about-dialog h2, .about-dialog h3 { color: var(--text); }
+.about-versions { font-family: var(--font-mono); font-size: 12px; }

@@ -44,7 +44,8 @@ console.log(`\nSmoke screenshot: ${path.join(outDir, 'shell.png')}`);
 console.log(`Console errors/warnings: ${errors.length}`);
 for (const e of errors) console.log(`  [${e.level}] ${e.message}`);
 
-const failed = run.status !== 0 || errors.length > 0 || result.info?.panelCount !== 3;
+const failed = run.status !== 0 || errors.length > 0 || result.info?.panelCount !== 3 ||
+  result.info?.horizontalOverflow || result.integration?.missions?.length !== 3;
 if (failed) {
   console.error('Smoke check FAILED');
   process.exit(1);

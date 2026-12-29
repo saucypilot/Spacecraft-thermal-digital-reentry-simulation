@@ -1,10 +1,12 @@
+import { BUILTIN_PRESET_IDS, isBuiltinPresetId, PRESET_LABELS } from '../physics/presets';
+import { useSimulationStore } from '../state/store';
 import { Logo } from './Logo';
+import { PlaybackControls } from './Timeline';
+import '../styles/transport.css';
 import {
   DownloadIcon,
   FolderOpenIcon,
   InfoIcon,
-  PlayIcon,
-  RestartIcon,
   SaveIcon,
   SlidersIcon,
 } from './icons';
@@ -12,9 +14,19 @@ import {
 interface TopBarProps {
   setupOpen: boolean;
   onOpenSetup: () => void;
+  onAbout?: () => void;
 }
 
-export function TopBar({ setupOpen, onOpenSetup }: TopBarProps) {
+export function TopBar({ setupOpen, onOpenSetup, onAbout }: TopBarProps) {
+  const scenario = useSimulationStore((state) => state.scenario);
+  const result = useSimulationStore((state) => state.result);
+  const loading = useSimulationStore((state) => state.loading);
+  const ioBusy = useSimulationStore((state) => state.ioBusy);
+  const applyPreset = useSimulationStore((state) => state.applyPreset);
+  const exportCsv = useSimulationStore((state) => state.exportCsv);
+  const saveScenario = useSimulationStore((state) => state.saveScenario);
+  const loadScenario = useSimulationStore((state) => state.loadScenario);
+  const busy = loading || ioBusy;
   return (
     <header className="topbar">
       <div className="brand">
@@ -30,10 +42,14 @@ export function TopBar({ setupOpen, onOpenSetup }: TopBarProps) {
       <div className="topbar-group">
         <label className="select-wrap">
           <span className="mini-label">Mission</span>
-          <select className="select" defaultValue="apollo-lunar" aria-label="Mission preset">
-            <option value="apollo-lunar">Apollo lunar return</option>
-            <option value="leo-return">LEO station return</option>
-            <option value="skip-entry">Lifting skip entry</option>
+          <select className="select" value={scenario.preset} disabled={busy} aria-label="Mission preset"
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              if (isBuiltinPresetId(id)) void applyPreset(id);
+              else onOpenSetup();
+            }}>
+            {BUILTIN_PRESET_IDS.map((id) => <option key={id} value={id}>{PRESET_LABELS[id]}</option>)}
+            <option value="custom">Custom…</option>
           </select>
         </label>
         <button
@@ -49,43 +65,29 @@ export function TopBar({ setupOpen, onOpenSetup }: TopBarProps) {
         </button>
       </div>
 
-      <div className="transport" role="group" aria-label="Playback controls">
-        <button type="button" className="icon-btn" title="Restart" aria-label="Restart">
-          <RestartIcon size={16} />
-        </button>
-        <button type="button" className="play-btn" title="Play" aria-label="Play">
-          <PlayIcon size={15} />
-        </button>
-        <select
-          className="select select--speed"
-          defaultValue="1"
-          aria-label="Playback speed"
-          title="Playback speed (1× = full flight in 60 s)"
-        >
-          <option value="0.25">0.25×</option>
-          <option value="0.5">0.5×</option>
-          <option value="1">1×</option>
-          <option value="2">2×</option>
-          <option value="4">4×</option>
-        </select>
-      </div>
+      <PlaybackControls compact disabled={!result || loading} />
 
       <div className="topbar-spacer" />
 
       <div className="topbar-right">
-        <button type="button" className="btn btn--ghost" title="Export telemetry as CSV">
+        <button type="button" className="btn btn--ghost" title="Export telemetry as CSV"
+          aria-label="Export telemetry as CSV" disabled={busy || !result}
+          onClick={() => void exportCsv()}>
           <DownloadIcon size={15} />
           <span className="btn-label">Export</span>
         </button>
-        <button type="button" className="btn btn--ghost" title="Save scenario as JSON">
+        <button type="button" className="btn btn--ghost" title="Save scenario as JSON"
+          aria-label="Save scenario as JSON" disabled={busy} onClick={() => void saveScenario()}>
           <SaveIcon size={15} />
           <span className="btn-label">Save</span>
         </button>
-        <button type="button" className="btn btn--ghost" title="Load scenario JSON">
+        <button type="button" className="btn btn--ghost" title="Load scenario JSON"
+          aria-label="Load scenario JSON" disabled={busy} onClick={() => void loadScenario()}>
           <FolderOpenIcon size={15} />
           <span className="btn-label">Load</span>
         </button>
-        <button type="button" className="icon-btn" title="About REENTRY" aria-label="About REENTRY">
+        <button type="button" className="icon-btn" title="About REENTRY" aria-label="About REENTRY"
+          disabled={!onAbout} onClick={onAbout}>
           <InfoIcon size={16} />
         </button>
       </div>

@@ -2,9 +2,9 @@
 
 > **Purpose of this file.** Single source of truth for the build. If context is lost or a new session/agent picks up the work: read this file first, check the **Progress Log** at the bottom, and resume at the first unchecked phase in **Delivery Phases**. Keep this file updated as decisions change or phases complete.
 
-- Repo: `C:\Users\duria\OneDrive\Documents\GitHub\Spacecraft-thermal-digital-reentry-simulation` (empty repo, branch `main`, no commits yet)
+- Repo: `C:\Users\duria\OneDrive\Documents\GitHub\Spacecraft-thermal-digital-reentry-simulation` (branch `main`)
 - Planned app id / product name: `com.reentry.desktop` / **REENTRY**
-- Last updated: 2026-12-27 (planning + verification completed, implementation not started)
+- Last updated: 2026-12-29 (Phase 3 implemented and independently reviewed)
 
 ---
 
@@ -480,12 +480,20 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - The integration terminates on the first of altitude ≤10 km, speed <180 m/s, or max time; Apollo reaches the speed condition around 11.3 km (rather than exactly 10 km). Skip reaches ~10.2 km. These are expected outcomes under §4.3's existing termination rule; the "drogue" event denotes termination, not necessarily altitude crossing.
 - Local surface equilibrium temperature/recession are an approximate per-cell visualization model; the 1-D stagnation TPS model drives the authoritative scalar back-face/recession values. Effective ablation temperatures in §4.6 are calibrated for nonzero nominal recession; this remains educational, not flight-qualified.
 
-### Phase 3 — Data integration, telemetry, charts, timeline, export  ☐
-- [ ] zustand store (scenario, result, loading/error, drawer, maximizedPanel, view options) + PlaybackEngine + `usePlaybackTime`
-- [ ] Simulation bootstrap: default preset `apollo-lunar`, run in worker, autoplay
-- [ ] TopBar (preset select, transport, export/save/load/about) + preload IPC handlers in main
-- [ ] Telemetry tiles, charts (SVG), TPSProfile, limits/alerts, event log, Timeline with heat backdrop + markers + scrub + keyboard
-- [ ] CSV export + scenario JSON save/load round-trip verified
+### Phase 3 — Data integration, telemetry, charts, timeline, export  ☑
+- [x] zustand store (scenario, result, loading/error, drawer, maximizedPanel, view options) + PlaybackEngine + `usePlaybackTime`
+- [x] Simulation bootstrap: default preset `apollo-lunar`, run in worker, autoplay
+- [x] TopBar (preset select, transport, export/save/load/about) + existing preload IPC handlers in main
+- [x] Telemetry tiles, charts (SVG), TPSProfile, limits/alerts, event log, Timeline with heat backdrop + markers + scrub + keyboard
+- [x] CSV export + scenario JSON save/load round-trip verified (pure helpers and injected file bridge; native dialog interaction remains manual)
+
+**Phase 3 implementation notes:**
+- `src/state/playback.ts` owns the single mission-relative clock. `subscribeFrame` supports future imperative renderers; cached immutable React snapshots publish at 20 Hz plus immediate control/seek notifications. Hidden windows suspend the clock without accumulating hidden time.
+- `src/state/store.ts` consumes the existing Phase 2 client and export helpers. A store request epoch guards result, loading, and error together; recompute clears the previous result to prevent mismatched scenario labels/exports. File cancellation is benign; desktop API/read/write failures are visible.
+- The existing preload/main-process file bridge is reused. Pure CSV/JSON and injected bridge tests cover units, exact column order, scheduled/custom scenarios, cancellation, and errors. Native dialog interaction still needs manual verification.
+- SVG telemetry/chart/TPS components and the timeline share the playback clock. Chart geometry is memoized per result, with extrema-preserving ≤300-point lines. Scrubbing/events pause playback. About, minimal loading/error feedback, and Escape behavior are functional now; full drawer editing/polish remains Phase 6.
+- The opt-in `?e2e=1` hook supports a focused Phase 3 smoke: real production worker, three presets, entry/peak/end seeks, populated telemetry, synchronized timeline, and event-marker seek. The full visual/package E2E matrix remains Phase 7.
+- Independent Big Pickle QA found no high/medium-severity regressions. Its low-severity findings prompted clearer result/error copy, removal of redundant TopBar error state, a held-Space guard (arrow-key repeat intentionally remains useful), aligned scrubber markers, and exact event samples in the entry-corridor polyline. Regression coverage includes StrictMode remounts, file failures, TPS sampling, and rendered corridor point budgets.
 
 ### Phase 4 — Left close-up 3D viewport  ☐
 - [ ] geometry.ts (capsule prototype), heatShield shader, bowShock shader, wake particles, backdrop, camera rig, resize/dispose
@@ -551,3 +559,4 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - **2026-12-27 — Verification spikes passed** (see §2): Electron 45.8.2 + Vite 8.4.6 + React 19.3.1 + Three 0.188.0 + TS 7.1.2 + Vitest 5.1.2 + electron-builder 26.18.0; real-GPU WebGL2; two simultaneous viewports 58 fps; module worker in dev and packaged asar; NSIS installer produced. Evidence in `docs/verification/`.
 - **2026-12-27 — Phase 0/1 complete.** Scaffold + cockpit shell implemented and verified: `npm run typecheck` ✓, `npm run build` ✓ (renderer 238 kB JS / 17 kB CSS), `npm run smoke` ✓ (3 panels measured 512/445/467 px wide at 1426×827, no console errors/warnings, preload bridge present, production CSP + `app://` protocol working), `npm run dev` ✓ (Vite 200, Electron window opens, no warnings). Screenshot: `artifacts/smoke/shell.png`. Shell is still static placeholders (no physics, store, or Three.js yet).
 - **2026-12-29 — Phase 2 complete.** Physics core, worker protocol/client, sampling/export helpers, tuned presets, debug report and 25 Vitest cases implemented. `npm test` ✓ (6 files), `npm run typecheck` ✓, `npm run build` ✓. Three nominal presets satisfy §4.8 broad ranges with a real skip rebound; calibrated effective TPS ablation temperatures and documented terminal-speed behavior above. Next: Phase 3 — worker-backed store, playback, telemetry and charts, timeline, and export UI.
+- **2026-12-29 — Phase 3 complete.** Worker-backed Zustand state, mission-relative playback, live telemetry/SVG charts/TPS/limits/events, shared transport/timeline and keyboard controls, CSV/JSON file actions, and About implemented. Independent **Big Pickle** QA found no high/medium regressions; low-severity cleanup and additional regression tests applied. Final checks: `npm run typecheck` ✓; `npm test` ✓ (**11 files / 66 tests**); `npm run build` ✓ (272 kB renderer JS / 85 kB gzip, 22 kB worker); `npm run smoke` ✓ (all three presets at entry/peak/end; real worker under production `app://` + CSP; event seeks, keyboard/repeated Space, scrubbing pause, About, drawer/Escape and maximize/restore; zero console errors/warnings). Wide/compact screenshots inspected, no horizontal overflow; TPS/corridor screenshot at `artifacts/smoke/tps-limits.png`. Native OS file-dialog interaction, dev-mode worker, and packaged installer not reverified in Phase 3; injected bridge tests cover file actions and round-trips. Local pre-pull commit `c9a6070` preserved on `backup/local-main-before-phase3`; current base is GitHub Phase 2 `20cf07b`. Next: Phase 4 close-up 3D viewport.

@@ -66,10 +66,103 @@ function attachConsoleCapture(win: BrowserWindow): void {
 }
 
 async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 1600));
+  // The smoke must wait for real worker data, not merely a mounted shell.
+  try {
+    await win.webContents.executeJavaScript(`(async () => {
+      const deadline = Date.now() + 30000;
+      while (!window.__reentryTest?.ready) {
+        const state = window.__reentryTest?.getState();
+        if (state?.error) throw new Error(state.error);
+        if (Date.now() > deadline) throw new Error('Timed out waiting for simulation worker');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    })()`);
+  } catch (error) {
+    console.error('Simulation bootstrap failed:', error);
+    app.exit(1);
+    return;
+  }
   await fs.mkdir(outDir, { recursive: true });
+  const integration = await win.webContents.executeJavaScript(`(async () => {
+    const hooks = window.__reentryTest;
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const missions = [];
+    for (const preset of ['apollo-lunar', 'leo-return', 'skip-entry']) {
+      await hooks.applyPreset(preset);
+      if (!hooks.ready) throw new Error('Preset did not produce data: ' + preset);
+      hooks.setPlaying(false);
+      const state = hooks.getState();
+      const phases = [];
+      for (const time of [0, state.peakTime, state.duration]) {
+        hooks.seek(time);
+        await settle();
+        const values = [...document.querySelectorAll('.tile__value')].map(el => el.textContent);
+        if (values.length !== 6 || values.some(value => !value || value.includes('—') || value.includes('NaN'))) {
+          throw new Error('Missing telemetry for ' + preset + ' at ' + time);
+        }
+        const range = document.querySelector('input[aria-label="Mission time"]');
+        if (!range || Math.abs(Number(range.value) - time) > 0.01) throw new Error('Timeline is not synchronized');
+        phases.push({ time, values });
+      }
+      const marker = document.querySelector('.mission-event[title*="Peak"]');
+      if (!marker) throw new Error('Missing peak-heating event marker');
+      marker.click();
+      await settle();
+      const afterClick = hooks.getState();
+      if (afterClick.playing || Math.abs(afterClick.time - state.peakTime) > 0.01) throw new Error('Marker seek failed');
+      missions.push({ preset, duration: state.duration, samples: state.samples, events: state.events, phases });
+    }
+    await hooks.applyPreset('apollo-lunar');
+    hooks.setPlaying(false);
+    hooks.seek(hooks.getState().peakTime);
+    await settle();
+    const peakTime = hooks.getState().time;
+    const key = (key, options = {}) => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...options }));
+    key('ArrowRight');
+    if (hooks.getState().time <= peakTime) throw new Error('Keyboard seek failed');
+    key('Home');
+    if (hooks.getState().time !== 0) throw new Error('Keyboard Home failed');
+    key('End');
+    if (hooks.getState().time !== hooks.getState().duration) throw new Error('Keyboard End failed');
+    key(' ', { code: 'Space' });
+    if (!hooks.getState().playing) throw new Error('Keyboard play failed');
+    key(' ', { code: 'Space', repeat: true });
+    if (!hooks.getState().playing) throw new Error('Repeated Space toggled playback');
+    const range = document.querySelector('input[aria-label="Mission time"]');
+    range.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    range.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    if (hooks.getState().playing) throw new Error('Scrubbing did not stay paused');
+    range.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
+    if (hooks.getState().playing) throw new Error('Shortcut intercepted focused input');
+    document.querySelector('[aria-label="About REENTRY"]').click();
+    await settle();
+    const about = document.querySelector('dialog');
+    if (!about?.open || !about.textContent.includes('not certified CFD')) throw new Error('About dialog failed');
+    about.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await settle();
+    if (document.querySelector('dialog')) throw new Error('About close failed');
+    document.querySelector('[aria-controls="mission-drawer"]').click();
+    await settle();
+    if (!document.querySelector('.drawer.is-open')) throw new Error('Drawer did not open');
+    key('Escape');
+    await settle();
+    if (document.querySelector('.drawer.is-open')) throw new Error('Escape did not close drawer');
+    document.querySelector('[data-panel="right"] .panel-actions button').click();
+    await settle();
+    if (document.querySelectorAll('.panel--hidden').length !== 2) throw new Error('Maximize failed');
+    key('Escape');
+    await settle();
+    if (document.querySelectorAll('.panel--hidden').length !== 0) throw new Error('Restore failed');
+    hooks.seek(peakTime);
+    await settle();
+    return { missions, controls: true, state: hooks.getState() };
+  })()`);
   const image = await win.webContents.capturePage();
   await fs.writeFile(path.join(outDir, 'shell.png'), image.toPNG());
+  win.setSize(1180, 720);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const compact = await win.webContents.capturePage();
+  await fs.writeFile(path.join(outDir, 'compact.png'), compact.toPNG());
   const info = await win.webContents.executeJavaScript(`(() => {
     const rect = (sel) => {
       const el = document.querySelector(sel);
@@ -91,15 +184,28 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
       panelCount: document.querySelectorAll('[data-panel]').length,
       bridge: typeof window.reentry,
       brand: document.querySelector('.brand-name')?.textContent ?? null,
+      horizontalOverflow: document.documentElement.scrollWidth > innerWidth,
+      charts: document.querySelectorAll('.telemetry svg').length,
     };
   })()`);
   const result = {
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     info,
+    integration,
     console: consoleLog,
   };
   await fs.writeFile(path.join(outDir, 'shell.json'), JSON.stringify(result, null, 2));
+  await win.webContents.executeJavaScript(`(async () => {
+    const host = document.querySelector('[data-panel="right"] .panel-body');
+    const profile = document.querySelector('.telemetry-tps');
+    profile.scrollIntoView({ block: 'start', behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (host.scrollTop <= 0) throw new Error('Telemetry panel cannot scroll to TPS profile');
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const profileImage = await win.webContents.capturePage();
+  await fs.writeFile(path.join(outDir, 'tps-limits.png'), profileImage.toPNG());
   console.log(JSON.stringify(result, null, 2));
   app.quit();
 }
@@ -144,7 +250,10 @@ function createWindow(): BrowserWindow {
   });
 
   win.webContents.once('did-finish-load', () => {
-    if (smokeOut) void runShellSmoke(win, smokeOut);
+    if (smokeOut) void runShellSmoke(win, smokeOut).catch((error) => {
+      console.error('Smoke integration failed:', error);
+      app.exit(1);
+    });
   });
 
   if (isDev) {

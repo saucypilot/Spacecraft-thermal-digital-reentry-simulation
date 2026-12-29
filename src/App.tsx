@@ -7,24 +7,66 @@ import { TelemetryPanel } from './ui/TelemetryPanel';
 import { Timeline } from './ui/Timeline';
 import { MissionDrawer } from './ui/MissionDrawer';
 import { ActivityIcon, FlameIcon, GlobeIcon } from './ui/icons';
-
-type PanelId = 'left' | 'middle' | 'right';
+import { About } from './ui/About';
+import { useSimulationStore, type PanelId } from './state/store';
+import { playback } from './state/playback';
+import { installTestHooks } from './state/testHooks';
+import './styles/integration.css';
 
 export default function App() {
-  const [maximized, setMaximized] = useState<PanelId | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const maximized = useSimulationStore((state) => state.maximizedPanel);
+  const drawerOpen = useSimulationStore((state) => state.drawerOpen);
+  const loading = useSimulationStore((state) => state.loading);
+  const result = useSimulationStore((state) => state.result);
+  const error = useSimulationStore((state) => state.error);
+  const setDrawerOpen = useSimulationStore((state) => state.setDrawerOpen);
+  const toggleMax = useSimulationStore((state) => state.toggleMaximize);
+  const [aboutOpen, setAboutOpen] = useState(false);
+
+  useEffect(() => {
+    const removeTestHooks = installTestHooks();
+    playback.setVisible(!document.hidden);
+    playback.start();
+    const onVisibility = () => playback.setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    const state = useSimulationStore.getState();
+    void state.applyScenario(state.scenario);
+    return () => {
+      removeTestHooks();
+      document.removeEventListener('visibilitychange', onVisibility);
+      useSimulationStore.getState().cancelRun();
+      playback.stop();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (drawerOpen) setDrawerOpen(false);
-      else if (maximized) setMaximized(null);
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        if (aboutOpen) setAboutOpen(false);
+        else if (drawerOpen) setDrawerOpen(false);
+        else if (maximized) toggleMax(maximized);
+        return;
+      }
+      const target = event.target;
+      if (aboutOpen || drawerOpen || event.ctrlKey || event.altKey || event.metaKey ||
+        (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,select,textarea,button,[role="slider"]')))) return;
+      if (loading || !useSimulationStore.getState().result) return;
+      const { duration } = playback.getSnapshot();
+      const step = event.shiftKey ? duration * 0.05 : Math.max(0.5, duration * 0.01);
+      if (event.code === 'Space') {
+        event.preventDefault();
+        if (!event.repeat) playback.toggle();
+      } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        playback.setPlaying(false);
+        playback.seek(event.key === 'Home' ? 0 : event.key === 'End' ? duration :
+          playback.time + (event.key === 'ArrowLeft' ? -step : step));
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawerOpen, maximized]);
-
-  const toggleMax = (id: PanelId) => setMaximized((current) => (current === id ? null : id));
+  }, [aboutOpen, drawerOpen, maximized, loading, setDrawerOpen, toggleMax]);
 
   const panelClass = (id: PanelId) => {
     const classes = ['panel'];
@@ -35,9 +77,19 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar setupOpen={drawerOpen} onOpenSetup={() => setDrawerOpen(true)} />
+      <TopBar setupOpen={drawerOpen} onOpenSetup={() => setDrawerOpen(true)} onAbout={() => setAboutOpen(true)} />
+
+      {error && <div className="error-banner" role="alert">
+        <span>{error}</span>
+        {!result && <button className="btn" onClick={() => {
+          const state = useSimulationStore.getState();
+          void state.applyPreset(state.scenario.basePreset ?? 'apollo-lunar');
+        }}>Reset to preset</button>}
+        <button className="btn" onClick={() => useSimulationStore.getState().clearError()}>Dismiss</button>
+      </div>}
 
       <main className="main" aria-label="Simulation views">
+        {loading && <div className="simulation-status" role="status">Recomputing trajectory…</div>}
         <section className={panelClass('left')} data-panel="left" aria-label="Close-up thermal view">
           <PanelHeader
             title="Close-up"
@@ -84,6 +136,7 @@ export default function App() {
       <Timeline />
 
       <MissionDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {aboutOpen && <About onClose={() => setAboutOpen(false)} />}
     </div>
   );
 }

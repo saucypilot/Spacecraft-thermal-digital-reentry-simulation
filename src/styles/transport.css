@@ -1,0 +1,140 @@
+/* Phase 3 transport additions; shell layout stays in app.css. */
+.topbar button:disabled,
+.topbar select:disabled,
+.mission-timeline button:disabled,
+.mission-timeline select:disabled,
+.mission-time-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.mission-timeline .timeline-track { gap: 2px; }
+.mission-event-track {
+  position: relative;
+  height: 20px;
+  margin: 0 10px;
+}
+.mission-event {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translateX(-50%);
+  cursor: pointer;
+  color: var(--accent);
+}
+.mission-event::after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  width: 1px;
+  height: 12px;
+  background: currentColor;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.mission-event--heat { color: var(--heat); }
+.mission-event--warn { color: var(--warn); }
+.mission-event--danger { color: var(--danger); }
+.mission-event-label {
+  display: none;
+  position: absolute;
+  left: 15px;
+  top: 4px;
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+.mission-event--end .mission-event-label { left: auto; right: 15px; }
+.mission-event:hover,
+.mission-event:focus-visible { z-index: 3; }
+.mission-event:hover .mission-event-label,
+.mission-event:focus-visible .mission-event-label {
+  display: block;
+  top: -17px;
+  padding: 2px 5px;
+  background: var(--bg-2);
+}
+.mission-scrubber {
+  position: relative;
+  height: 30px;
+  margin: 0 3px;
+}
+.mission-heat-pulse {
+  position: absolute;
+  inset: 0 7px;
+  width: calc(100% - 14px);
+  height: 30px;
+  pointer-events: none;
+  fill: rgba(255, 123, 28, 0.22);
+  stroke: rgba(255, 177, 91, 0.4);
+  stroke-width: 1px;
+}
+.mission-time-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.mission-time-range::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: rgba(84, 214, 255, 0.08);
+}
+.mission-time-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #eafaff;
+  box-shadow: 0 0 12px rgba(84, 214, 255, 0.7);
+}
+.mission-time-range::-moz-range-track {
+  height: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: rgba(84, 214, 255, 0.08);
+}
+.mission-time-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #eafaff;
+}
+.mission-time-range:focus-visible,
+.mission-event:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.mission-playback-status {
+  margin-top: 4px;
+  color: var(--text-faint);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+.mission-playback-status.is-playing { color: var(--ok); }
+@media (min-width: 1400px) {
+  .mission-event--labelled .mission-event-label { display: block; }
+}
+@media (max-width: 1300px) {
+  .topbar .brand-tag { display: none; }
+  .mission-timeline { gap: 12px; }
+}
