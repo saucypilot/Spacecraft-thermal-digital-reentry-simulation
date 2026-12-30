@@ -279,6 +279,7 @@ export function simulate(inputScenario: Scenario): SimulationResult {
       nLayers: [tps.nA, tps.nIns, tps.nStruct],
     },
     scalars,
+    ablating: ablatingFlags,
     surface: {
       t: Float64Array.from(surfaceT),
       flux: surfaceFlux,

@@ -73,6 +73,11 @@ export function sampleScalars(result: SimulationResult, t: number, out: ScalarSa
   return out;
 }
 
+/** Ablation is discrete: retain the last solver flag until the next scalar sample. */
+export function sampleAblating(result: SimulationResult, t: number): boolean {
+  return result.ablating[bracketIndex(result.scalars.t, t).i0] === 1;
+}
+
 type FloatArray = Float32Array | Float64Array;
 
 function lerpArray(dst: FloatArray, a: ArrayLike<number>, b: ArrayLike<number>, f: number): void {

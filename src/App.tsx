@@ -6,7 +6,7 @@ import { EarthViewport } from './ui/EarthViewport';
 import { TelemetryPanel } from './ui/TelemetryPanel';
 import { Timeline } from './ui/Timeline';
 import { MissionDrawer } from './ui/MissionDrawer';
-import { ActivityIcon, FlameIcon, GlobeIcon } from './ui/icons';
+import { ActivityIcon, GlobeIcon } from './ui/icons';
 import { About } from './ui/About';
 import { useSimulationStore, type PanelId } from './state/store';
 import { playback } from './state/playback';
@@ -91,17 +91,7 @@ export default function App() {
       <main className="main" aria-label="Simulation views">
         {loading && <div className="simulation-status" role="status">Recomputing trajectory…</div>}
         <section className={panelClass('left')} data-panel="left" aria-label="Close-up thermal view">
-          <PanelHeader
-            title="Close-up"
-            subtitle="Thermal response"
-            tone="heat"
-            icon={<FlameIcon size={15} />}
-            maximized={maximized === 'left'}
-            onToggleMaximize={() => toggleMax('left')}
-          />
-          <div className="panel-body">
-            <CloseupViewport />
-          </div>
+          <CloseupViewport maximized={maximized === 'left'} onToggleMaximize={() => toggleMax('left')} />
         </section>
 
         <section className={panelClass('middle')} data-panel="middle" aria-label="Earth view and trajectory">

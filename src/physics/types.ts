@@ -138,6 +138,8 @@ export interface SimulationResult {
     nLayers: [number, number, number]; // [ablator, insulation, structure] node counts
   };
   scalars: ScalarSeries;
+  /** Stagnation TPS ablation active at each scalar sample (0 or 1). */
+  ablating: Uint8Array;
   surface: SurfaceSeries;
   tps: TpsSeries;
   events: SimEvent[];

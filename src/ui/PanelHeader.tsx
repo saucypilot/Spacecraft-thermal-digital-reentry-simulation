@@ -8,11 +8,12 @@ interface PanelHeaderProps {
   subtitle?: string;
   tone?: PanelTone;
   icon?: ReactNode;
+  actions?: ReactNode;
   maximized: boolean;
   onToggleMaximize: () => void;
 }
 
-export function PanelHeader({ title, subtitle, tone = 'accent', icon, maximized, onToggleMaximize }: PanelHeaderProps) {
+export function PanelHeader({ title, subtitle, tone = 'accent', icon, actions, maximized, onToggleMaximize }: PanelHeaderProps) {
   return (
     <header className="panel-header">
       <span className={`panel-icon panel-icon--${tone}`}>{icon}</span>
@@ -21,6 +22,7 @@ export function PanelHeader({ title, subtitle, tone = 'accent', icon, maximized,
         {subtitle ? <span className="panel-sub">{subtitle}</span> : null}
       </div>
       <div className="panel-actions">
+        {actions}
         <button
           type="button"
           className="icon-btn"

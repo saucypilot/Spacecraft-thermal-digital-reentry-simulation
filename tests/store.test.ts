@@ -15,7 +15,7 @@ function fixture(scenario = createPreset('apollo-lunar')): SimulationResult {
   scalars.heatLoadStag[1] = 2e6;
   scalars.recession[1] = 0.002;
   return {
-    scenario, scalars,
+    scenario, scalars, ablating: new Uint8Array(scalars.t.length),
     meta: { duration: 60, outputStep: 0.2, surfaceStep: 1, nodes: 1, nTheta: 1, nPhi: 1, nLayers: [1, 0, 0] },
     surface: { t: new Float64Array([0]), flux: [], temp: [], recession: [], char: [], load: [] },
     tps: { t: new Float64Array([0]), temp: [], charFrac: [], position: new Float32Array([0]) },

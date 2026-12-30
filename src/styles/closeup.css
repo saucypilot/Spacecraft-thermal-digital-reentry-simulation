@@ -1,0 +1,114 @@
+.viewport--closeup .closeup-stage {
+  background:
+    radial-gradient(1px 1px at 14% 24%, #788ba5, transparent),
+    radial-gradient(1px 1px at 72% 12%, #607799, transparent),
+    radial-gradient(1px 1px at 89% 63%, #758daa, transparent),
+    radial-gradient(1px 1px at 38% 72%, #6a7f98, transparent),
+    radial-gradient(1px 1px at 21% 53%, #40546c, transparent),
+    radial-gradient(1px 1px at 61% 39%, #728ba9, transparent),
+    radial-gradient(1px 1px at 47% 19%, #4f627b, transparent),
+    radial-gradient(1px 1px at 84% 32%, #57708e, transparent),
+    radial-gradient(90% 74% at 50% 45%, #111b2b, #070c15 62%, #04060a);
+}
+
+.closeup-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(53% 38% at 50% 47%, #c751233b, #86234212 64%, transparent);
+  pointer-events: none;
+}
+
+.closeup-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.closeup-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.closeup-canvas canvas:active { cursor: grabbing; }
+.closeup-canvas:focus-visible { outline-offset: -3px; }
+
+.closeup-camera {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.closeup-camera button {
+  padding: 5px 4px;
+  font: 600 10px var(--font-mono);
+  text-transform: uppercase;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.closeup-camera button:hover,
+.closeup-camera button[aria-pressed='true'] {
+  color: var(--heat-hot);
+  border-color: var(--line-strong);
+  background: var(--bg-2);
+}
+.closeup-camera button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 1220px) {
+  [data-panel='left']:not(.panel--max) .panel-sub { display: none; }
+}
+
+.closeup-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.closeup-badges,
+.closeup-instruments {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.closeup-stage .hud { z-index: 2; pointer-events: none; }
+.closeup-badges {
+  inset: 10px 10px auto auto;
+  display: flex;
+  gap: 4px;
+}
+.closeup-badges .hud-chip { color: var(--heat-hot); }
+.closeup-instruments {
+  inset: auto 10px 10px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.closeup-readouts {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px;
+}
+.closeup-legend {
+  min-width: 116px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  background: #070b12e8;
+  font: 10px var(--font-mono);
+}
+.closeup-ramp {
+  height: 6px;
+  margin: 4px 0 2px;
+  border-radius: 2px;
+  background: var(--thermal-ramp);
+}
+.closeup-ramp-ticks { display: flex; justify-content: space-between; gap: 8px; }
+.closeup-legend small { display: block; margin-top: 3px; font-size: inherit; }

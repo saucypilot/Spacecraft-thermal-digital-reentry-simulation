@@ -31,6 +31,10 @@ describe('full simulation', () => {
       expect(series.every(Number.isFinite)).toBe(true);
     }
     expect(r.surface.flux[0].length).toBe(720);
+    expect(r.ablating.length).toBe(n);
+    expect(r.ablating[0]).toBe(0);
+    expect(r.ablating.includes(1)).toBe(true);
+    expect(collectTransferables(r)).toContain(r.ablating.buffer);
     expect(r.tps.temp[0].length).toBe(37);
     expect(r.events.map((e) => e.t)).toEqual(r.events.map((e) => e.t).sort((a, b) => a - b));
     for (const type of ['entry-interface', 'peak-heating', 'drogue-deploy', 'ablation-onset']) {

@@ -102,6 +102,10 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
         }
         const range = document.querySelector('input[aria-label="Mission time"]');
         if (!range || Math.abs(Number(range.value) - time) > 0.01) throw new Error('Timeline is not synchronized');
+        const flux = Number(document.querySelector('[data-closeup-flux]')?.textContent);
+        if (!Number.isFinite(flux) || flux !== parseFloat(values[4])) {
+          throw new Error('Close-up HUD is not synchronized');
+        }
         phases.push({ time, values });
       }
       const marker = document.querySelector('.mission-event[title*="Peak"]');
@@ -150,15 +154,85 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     document.querySelector('[data-panel="right"] .panel-actions button').click();
     await settle();
     if (document.querySelectorAll('.panel--hidden').length !== 2) throw new Error('Maximize failed');
+    hooks.seek(0);
     key('Escape');
     await settle();
     if (document.querySelectorAll('.panel--hidden').length !== 0) throw new Error('Restore failed');
+    const closeup = document.querySelector('[data-panel="left"]');
+    const canvas = closeup.querySelector('canvas');
+    if (!canvas || !canvas.clientWidth || closeup.querySelector('.closeup-status') ||
+        Number(canvas.dataset.drawnTime) !== 0) {
+      throw new Error('Close-up canvas did not recover after restore');
+    }
+    const normalWidth = canvas.width;
+    closeup.querySelector('[aria-label="Maximize Close-up panel"]').click();
+    await settle();
+    if (canvas.width <= normalWidth) throw new Error('Maximized close-up did not resize');
+    key('Escape');
+    await settle();
+    if (canvas.width !== normalWidth) throw new Error('Close-up did not resize after restore');
     hooks.seek(peakTime);
     await settle();
     return { missions, controls: true, state: hooks.getState() };
   })()`);
+  // Renderer rAF settles the DOM; allow the GPU compositor to present before capturePage.
+  await new Promise((resolve) => setTimeout(resolve, 150));
   const image = await win.webContents.capturePage();
   await fs.writeFile(path.join(outDir, 'shell.png'), image.toPNG());
+  for (const phase of ['entry', 'peak', 'late', 'peak-side'] as const) {
+    await win.webContents.executeJavaScript(`(async (phase) => {
+      const hooks = window.__reentryTest;
+      const { peakTime, duration } = hooks.getState();
+      const time = phase === 'entry' ? 0 : phase === 'late' ? duration : peakTime;
+      hooks.seek(time);
+      const camera = document.querySelector('.closeup-camera');
+      const button = label => [...camera.querySelectorAll('button')].find(node => node.textContent === label);
+      if (phase === 'peak-side') button('side').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const opacity = Number(document.querySelector('.closeup-glow').style.opacity);
+      const hot = phase.startsWith('peak');
+      if (hot ? opacity <= 0.2 : opacity >= 0.1) throw new Error('Unexpected shock intensity at ' + phase);
+      const expectedCamera = phase === 'peak-side' ? 'side' : 'chase';
+      if (button(expectedCamera).getAttribute('aria-pressed') !== 'true') throw new Error('Close-up camera did not switch');
+      const canvas = document.querySelector('.closeup-canvas canvas');
+      if (Number(canvas.dataset.drawnTime) !== time ||
+          Number(canvas.dataset.cameraAzimuth) !== (expectedCamera === 'side' ? Math.PI / 2 : 0.87)) {
+        throw new Error('Close-up did not draw the requested time and camera at ' + phase);
+      }
+    })(${JSON.stringify(phase)})`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const closeup = await win.webContents.capturePage();
+    const { width, height } = closeup.getSize();
+    const pixels = closeup.toBitmap();
+    let hotPixels = 0;
+    // Sample the left scene away from the readouts and legend (Windows bitmap is BGRA).
+    for (let y = Math.round(height * 0.23); y < height * 0.74; y += 3) {
+      for (let x = Math.round(width * 0.025); x < width * 0.34; x += 3) {
+        const i = (y * width + x) * 4;
+        if (pixels[i + 2] > 180 && pixels[i + 1] > 70 && pixels[i + 2] > pixels[i] + 40) hotPixels++;
+      }
+    }
+    if (phase.startsWith('peak') ? hotPixels < 100 : hotPixels > 100) {
+      throw new Error(`Unexpected plasma colors in ${phase} capture (${hotPixels} warm samples)`);
+    }
+    await fs.writeFile(path.join(outDir, `closeup-${phase}.png`), closeup.toPNG());
+  }
+  await win.webContents.executeJavaScript(`(async () => {
+    const camera = document.querySelector('.closeup-camera');
+    const [chase, front, , reset] = camera.querySelectorAll('button');
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    front.click();
+    await settle();
+    if (front.getAttribute('aria-pressed') !== 'true') throw new Error('Front camera failed');
+    const host = document.querySelector('.closeup-canvas');
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await settle();
+    if (Number(host.querySelector('canvas').dataset.cameraAzimuth) === 0 ||
+        front.getAttribute('aria-pressed') !== 'false') throw new Error('Keyboard orbit failed');
+    reset.click();
+    await settle();
+    if (chase.getAttribute('aria-pressed') !== 'true') throw new Error('Close-up camera reset failed');
+  })()`);
   win.setSize(1180, 720);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const compact = await win.webContents.capturePage();
@@ -195,7 +269,6 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     integration,
     console: consoleLog,
   };
-  await fs.writeFile(path.join(outDir, 'shell.json'), JSON.stringify(result, null, 2));
   await win.webContents.executeJavaScript(`(async () => {
     const host = document.querySelector('[data-panel="right"] .panel-body');
     const profile = document.querySelector('.telemetry-tps');
@@ -206,6 +279,7 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
   await new Promise((resolve) => setTimeout(resolve, 150));
   const profileImage = await win.webContents.capturePage();
   await fs.writeFile(path.join(outDir, 'tps-limits.png'), profileImage.toPNG());
+  await fs.writeFile(path.join(outDir, 'shell.json'), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
   app.quit();
 }

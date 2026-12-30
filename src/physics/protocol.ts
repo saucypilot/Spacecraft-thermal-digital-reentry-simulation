@@ -16,6 +16,7 @@ export function collectTransferables(result: SimulationResult): ArrayBuffer[] {
     if (arr.buffer instanceof ArrayBuffer) buffers.add(arr.buffer);
   };
   for (const value of Object.values(result.scalars)) add(value);
+  add(result.ablating);
   add(result.surface.t);
   for (const a of result.surface.flux) add(a);
   for (const a of result.surface.temp) add(a);
