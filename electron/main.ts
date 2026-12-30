@@ -106,6 +106,13 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
         if (!Number.isFinite(flux) || flux !== parseFloat(values[4])) {
           throw new Error('Close-up HUD is not synchronized');
         }
+        const earth = document.querySelector('.earth-canvas canvas');
+        const altitude = document.querySelector('[data-earth-altitude]')?.textContent;
+        const markerLabel = document.querySelector('.earth-marker-label')?.textContent;
+        if (altitude !== values[0] || Number(earth?.dataset.drawnTime) !== time ||
+            markerLabel !== 'ALT ' + values[0] + ' km · ' + values[1] + ' km/s') {
+          throw new Error('Earth HUD and marker are not synchronized for ' + preset);
+        }
         phases.push({ time, values });
       }
       const marker = document.querySelector('.mission-event[title*="Peak"]');
@@ -179,6 +186,10 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
   await new Promise((resolve) => setTimeout(resolve, 150));
   const image = await win.webContents.capturePage();
   await fs.writeFile(path.join(outDir, 'shell.png'), image.toPNG());
+  const earthRect: Electron.Rectangle = await win.webContents.executeJavaScript(`(() => {
+    const { x, y, width, height } = document.querySelector('[data-panel="middle"]').getBoundingClientRect();
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  })()`);
   for (const phase of ['entry', 'peak', 'late', 'peak-side'] as const) {
     await win.webContents.executeJavaScript(`(async (phase) => {
       const hooks = window.__reentryTest;
@@ -216,6 +227,16 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
       throw new Error(`Unexpected plasma colors in ${phase} capture (${hotPixels} warm samples)`);
     }
     await fs.writeFile(path.join(outDir, `closeup-${phase}.png`), closeup.toPNG());
+    if (phase !== 'peak-side') {
+      const globe = closeup.crop(earthRect);
+      const bitmap = globe.toBitmap();
+      let blues = 0;
+      for (let i = 0; i < bitmap.length; i += 20) {
+        if (bitmap[i] > 60 && bitmap[i] > bitmap[i + 2] + 15) blues++;
+      }
+      if (blues < 1000) throw new Error(`Earth globe missing in ${phase} capture`);
+      await fs.writeFile(path.join(outDir, `earth-${phase}.png`), globe.toPNG());
+    }
   }
   await win.webContents.executeJavaScript(`(async () => {
     const camera = document.querySelector('.closeup-camera');
@@ -232,6 +253,84 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     reset.click();
     await settle();
     if (chase.getAttribute('aria-pressed') !== 'true') throw new Error('Close-up camera reset failed');
+  })()`);
+  await win.webContents.executeJavaScript(`(async () => {
+    const hooks = window.__reentryTest;
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panel = document.querySelector('[data-panel="middle"]');
+    const [exaggerated, trueScale, follow, reset] = panel.querySelectorAll('.earth-controls button');
+    const host = panel.querySelector('.earth-canvas');
+    const canvas = host.querySelector('canvas');
+    const label = panel.querySelector('.earth-marker-label');
+    const { peakTime, duration } = hooks.getState();
+    hooks.seek(peakTime);
+    await settle();
+    if (label.hidden) throw new Error('Apollo peak marker label missing');
+    const exaggeratedRadius = Number(canvas.dataset.markerRadius);
+    const guide = panel.querySelector('.earth-interface');
+    guide.click();
+    await settle();
+    if (canvas.dataset.interfaceVisible !== 'false') throw new Error('Entry interface did not hide');
+    guide.click();
+    await settle();
+    if (canvas.dataset.interfaceVisible !== 'true') throw new Error('Entry interface did not restore');
+    trueScale.click();
+    await settle();
+    const trueRadius = Number(canvas.dataset.markerRadius);
+    if (canvas.dataset.scale !== 'true' || panel.querySelector('.earth-interface') ||
+        Math.abs((exaggeratedRadius - 6.371) / (trueRadius - 6.371) - 12) > 0.001) {
+      throw new Error('Earth True scale did not preserve actual altitude');
+    }
+    follow.click();
+    hooks.seek(duration);
+    await settle();
+    if (canvas.dataset.following !== 'true' || Number(canvas.dataset.drawnTime) !== duration || label.hidden) {
+      throw new Error('Earth Follow did not track the late descent');
+    }
+    exaggerated.click();
+    await settle();
+    if (canvas.dataset.following !== 'true') throw new Error('Changing scale lost Follow mode');
+    reset.click();
+    hooks.seek(peakTime);
+    await settle();
+    if (canvas.dataset.following !== 'false' || label.hidden) throw new Error('Earth reset did not refit the trajectory');
+    for (let i = 0; i < 26; i++) {
+      host.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    }
+    await settle();
+    if (!label.hidden) throw new Error('Far-side capsule label is visible through Earth');
+    reset.click();
+    const normalWidth = canvas.width;
+    panel.querySelector('[aria-label="Maximize Earth view panel"]').click();
+    await settle();
+    if (canvas.width <= normalWidth) throw new Error('Maximized Earth canvas did not resize');
+    document.querySelector('[aria-label="Restore Earth view panel"]').click();
+    await settle();
+    if (canvas.width !== normalWidth || label.hidden) throw new Error('Restored Earth view is stale');
+  })()`);
+  for (const scale of ['exaggerated', 'true'] as const) {
+    await win.webContents.executeJavaScript(`(async (scale) => {
+      const hooks = window.__reentryTest;
+      if (scale === 'exaggerated') await hooks.applyPreset('skip-entry');
+      hooks.setPlaying(false);
+      const apex = hooks.getSkipApexTime();
+      if (apex === null) throw new Error('No skip-entry apex to capture');
+      hooks.seek(apex);
+      if (scale === 'true') document.querySelector('.earth-controls button:nth-child(2)').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const canvas = document.querySelector('.earth-canvas canvas');
+      if (Number(canvas.dataset.drawnTime) !== apex || canvas.dataset.scale !== scale) throw new Error('Skip apex frame is stale');
+    })(${JSON.stringify(scale)})`);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const skip = await win.webContents.capturePage(earthRect);
+    await fs.writeFile(path.join(outDir, `earth-skip-${scale}.png`), skip.toPNG());
+  }
+  await win.webContents.executeJavaScript(`(async () => {
+    document.querySelector('.earth-controls button:first-child').click();
+    const hooks = window.__reentryTest;
+    await hooks.applyPreset('apollo-lunar');
+    hooks.setPlaying(false);
+    hooks.seek(hooks.getState().peakTime);
   })()`);
   win.setSize(1180, 720);
   await new Promise((resolve) => setTimeout(resolve, 150));

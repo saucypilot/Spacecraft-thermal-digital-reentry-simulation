@@ -13,6 +13,15 @@ export function installTestHooks(): () => void {
     applyPreset: (id: BuiltinPresetId) => useSimulationStore.getState().applyPreset(id),
     seek: (time: number) => playback.seek(time),
     setPlaying: (playing: boolean) => playback.setPlaying(playing),
+    getSkipApexTime: () => {
+      const result = useSimulationStore.getState().result;
+      if (result?.scenario.preset !== 'skip-entry') return null;
+      const { altitude, t } = result.scalars;
+      for (let i = 1; i < altitude.length - 1; i++) {
+        if (altitude[i] > altitude[i - 1] && altitude[i] >= altitude[i + 1]) return t[i];
+      }
+      return null;
+    },
     getState: () => {
       const state = useSimulationStore.getState();
       return {

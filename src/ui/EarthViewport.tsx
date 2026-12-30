@@ -1,74 +1,127 @@
-/** Placeholder shell for the Earth / trajectory viewport (real Three.js scene arrives with the visualization phase). */
-export function EarthViewport() {
+import { useEffect, useRef, useState } from 'react';
+import { createScalarSample, sampleScalars } from '../physics/sample';
+import { toKm } from '../physics/units';
+import { playback } from '../state/playback';
+import { useSimulationStore } from '../state/store';
+import { usePlaybackTime } from '../state/usePlaybackTime';
+import { EarthRenderer } from '../viz/EarthRenderer';
+import { GlobeIcon } from './icons';
+import { PanelHeader } from './PanelHeader';
+import '../styles/earth.css';
+
+const dayMap = new URL('../assets/earth-day.jpg', import.meta.url).href;
+
+function EarthReadouts() {
+  const result = useSimulationStore((state) => state.result);
+  const time = usePlaybackTime();
+  if (!result) return null;
+  const sample = sampleScalars(result, time, createScalarSample());
   return (
-    <div className="viewport viewport--earth" role="img" aria-label="Earth view — awaiting trajectory">
-      <div className="viewport-stage">
-        <div className="stage-grid stage-grid--stars" aria-hidden="true" />
-        <div className="viewport-empty viewport-empty--earth">
-          <svg className="globe-empty" viewBox="0 0 220 208" aria-hidden="true" focusable="false">
-            <defs>
-              <radialGradient id="ph-globe-glow" cx="50%" cy="50%" r="50%">
-                <stop offset="0.62" stopColor="#3f8fe0" stopOpacity="0" />
-                <stop offset="0.8" stopColor="#3f8fe0" stopOpacity="0.26" />
-                <stop offset="1" stopColor="#3f8fe0" stopOpacity="0" />
-              </radialGradient>
-              <radialGradient id="ph-globe-fill" cx="34%" cy="30%" r="78%">
-                <stop offset="0" stopColor="#2b6f9f" />
-                <stop offset="0.32" stopColor="#144066" />
-                <stop offset="0.6" stopColor="#0a223a" />
-                <stop offset="0.86" stopColor="#05111f" />
-                <stop offset="1" stopColor="#030a12" />
-              </radialGradient>
-              <linearGradient id="ph-arc-flown" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0" stopColor="#54d6ff" />
-                <stop offset="0.65" stopColor="#ff9a3d" />
-                <stop offset="1" stopColor="#ffe2a3" />
-              </linearGradient>
-            </defs>
-            <circle cx="110" cy="112" r="104" fill="url(#ph-globe-glow)" />
-            <circle cx="110" cy="112" r="74" fill="url(#ph-globe-fill)" stroke="rgba(130,190,255,0.35)" strokeWidth="1" />
-            <path
-              d="M66 82c13-15 34-19 50-11 9 4 7 16-2 23-10 8-25 5-33 13-9 9-23 4-15-25Z"
-              fill="rgba(86,178,134,0.3)"
-            />
-            <path
-              d="M118 128c12-9 29-5 35 8 4 11-4 23-17 25-14 2-26-8-24-19 0-6 2-10 6-14Z"
-              fill="rgba(86,178,134,0.22)"
-            />
-            <path
-              d="M36 148C70 84 122 34 198 50"
-              fill="none"
-              stroke="rgba(130,170,210,0.38)"
-              strokeWidth="1.5"
-              strokeDasharray="3 5"
-              strokeLinecap="round"
-            />
-            <path
-              d="M36 148C62 102 96 68 138 52"
-              fill="none"
-              stroke="url(#ph-arc-flown)"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-            <circle cx="138" cy="52" r="10" fill="rgba(255,150,70,0.16)" />
-            <circle cx="138" cy="52" r="5.2" fill="rgba(255,170,90,0.35)" />
-            <circle cx="138" cy="52" r="2.8" fill="#ffe2a3" />
-          </svg>
-          <div className="empty-title">Earth view</div>
-          <p className="empty-text">
-            The entry arc, travelled and remaining trajectory, and the capsule&rsquo;s position relative to Earth
-            appear here.
-          </p>
-        </div>
-        <div className="hud hud--tl">
-          <span className="hud-chip">
-            <span className="hud-key">Scale</span> Altitude ×12
-          </span>
-        </div>
-        <div className="hud hud--br">
-          <span className="hud-chip hud-chip--dim">Marker not to scale</span>
+    <div className="hud hud--tl earth-readouts">
+      <span className="hud-chip">ALT <b data-earth-altitude>{toKm(sample.altitude).toFixed(1)}</b> km</span>
+      <span className="hud-chip">DOWNRANGE <b>{toKm(sample.downrange).toFixed(0)}</b> km</span>
+    </div>
+  );
+}
+
+export function EarthViewport({ maximized, onToggleMaximize }: {
+  maximized: boolean;
+  onToggleMaximize: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLDivElement>(null);
+  const renderer = useRef<EarthRenderer | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [interfaceVisible, setInterfaceVisible] = useState(true);
+  const { earthScale, follow } = useSimulationStore((state) => state.viewOptions);
+  const setScale = useSimulationStore((state) => state.setEarthScale);
+  const setFollow = useSimulationStore((state) => state.setEarthFollow);
+  const hasResult = useSimulationStore((state) => !!state.result);
+  const disabled = unavailable || contextLost;
+  const exaggerated = earthScale === 'exaggerated';
+
+  function resetView() {
+    if (follow) setFollow(false);
+    else renderer.current?.resetView();
+  }
+
+  useEffect(() => {
+    if (!host.current || !label.current) return;
+    let view: EarthRenderer;
+    try {
+      view = new EarthRenderer(host.current, {
+        label: label.current, dayMap,
+        onContextChange: setContextLost,
+        isPlaying: () => playback.getSnapshot().playing,
+      });
+    } catch {
+      setUnavailable(true);
+      return;
+    }
+    renderer.current = view;
+    const { result, viewOptions } = useSimulationStore.getState();
+    view.setScale(viewOptions.earthScale);
+    view.setFollow(viewOptions.follow);
+    view.setResult(result, playback.time);
+    const unsubscribeStore = useSimulationStore.subscribe((state, previous) => {
+      if (state.result !== previous.result) view.setResult(state.result, playback.time);
+      if (state.viewOptions.earthScale !== previous.viewOptions.earthScale) view.setScale(state.viewOptions.earthScale);
+      if (state.viewOptions.follow !== previous.viewOptions.follow) view.setFollow(state.viewOptions.follow);
+    });
+    const unsubscribeFrame = playback.subscribeFrame(view.update);
+    return () => {
+      unsubscribeStore();
+      unsubscribeFrame();
+      view.dispose();
+      renderer.current = null;
+    };
+  }, []);
+
+  return (
+    <>
+      <PanelHeader title="Earth view" subtitle="Position & trajectory" tone="accent" icon={<GlobeIcon size={15} />}
+        maximized={maximized} onToggleMaximize={onToggleMaximize}
+        actions={
+          <div className="earth-controls" role="group" aria-label="Earth view controls">
+            <button type="button" aria-pressed={exaggerated} onClick={() => setScale('exaggerated')} disabled={disabled}
+              title="Exaggerate altitude above the surface by 12">EXAG ×12</button>
+            <button type="button" aria-pressed={!exaggerated} onClick={() => setScale('true')} disabled={disabled}
+              title="Show true altitude above the surface">True</button>
+            <button type="button" aria-pressed={follow} onClick={() => setFollow(!follow)} disabled={disabled || !hasResult}
+              title="Keep the camera centered on the capsule">Follow</button>
+            <button type="button" onClick={resetView} disabled={disabled} title="Fit the trajectory">Reset view</button>
+          </div>
+        }
+      />
+      <div className="panel-body">
+        <div className="viewport viewport--earth">
+          <div className="viewport-stage earth-stage">
+            <div className="stage-grid stage-grid--stars" aria-hidden="true" />
+            <div ref={host} className="earth-canvas" role="group" tabIndex={disabled ? -1 : 0}
+              aria-label="Earth camera. Use arrow keys to orbit and plus or minus to zoom."
+              title="Drag or use arrow keys to orbit; scroll or use +/− to zoom." />
+            <EarthReadouts />
+            <div ref={label} className="hud-chip earth-marker-label" aria-hidden="true" hidden />
+            {unavailable && <div className="earth-status" role="status">3D Earth view requires WebGL 2.</div>}
+            {contextLost && <div className="earth-status" role="status">Waiting for the graphics context to recover…</div>}
+            {hasResult && (
+              <div className="earth-instruments">
+                <div className="earth-legend">
+                  <span><i className="earth-line earth-line--flown" />Travelled</span>
+                  <span><i className="earth-line earth-line--remaining" />Remaining</span>
+                  {exaggerated && <button type="button" className="earth-interface" disabled={disabled}
+                    aria-pressed={interfaceVisible} onClick={() => {
+                      setInterfaceVisible(!interfaceVisible);
+                      renderer.current?.setInterface(!interfaceVisible);
+                    }}><i className="earth-line earth-line--interface" />120 km interface</button>}
+                </div>
+                <span className="hud-chip hud-chip--dim">Marker not to scale</span>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -1,0 +1,115 @@
+.earth-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.earth-canvas:focus-visible { outline-offset: -3px; }
+.earth-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.earth-canvas canvas:active { cursor: grabbing; }
+
+.earth-controls {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.earth-controls button,
+.earth-interface {
+  font: 600 10px var(--font-mono);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.earth-controls button {
+  white-space: nowrap;
+  text-transform: uppercase;
+  padding: 5px 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.earth-controls button:hover,
+.earth-controls button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--line-strong);
+  background: var(--bg-2);
+}
+.earth-controls button:disabled,
+.earth-interface:disabled { opacity: 0.5; cursor: default; }
+
+[data-panel='middle']:not(.panel--max) .panel-sub { display: none; }
+@media (min-width: 1510px) {
+  [data-panel='middle'] .panel-sub { display: inline; }
+}
+@media (max-width: 1250px) {
+  [data-panel='middle']:not(.panel--max) .panel-header { gap: 6px; }
+  [data-panel='middle']:not(.panel--max) .earth-controls button { padding-inline: 3px; }
+}
+
+.earth-readouts,
+.earth-marker-label,
+.earth-status,
+.earth-instruments { z-index: 2; }
+
+.earth-marker-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: calc(100% - 8px);
+  white-space: nowrap;
+  color: var(--heat-hot);
+  pointer-events: none;
+}
+.earth-marker-label[hidden] { display: none; }
+.earth-readouts { pointer-events: none; }
+.earth-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+.earth-instruments {
+  position: absolute;
+  inset: auto 10px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+  pointer-events: none;
+}
+.earth-legend {
+  display: grid;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #070b12e8;
+  color: var(--text-dim);
+  font: 10px var(--font-mono);
+}
+.earth-interface {
+  border: none;
+  background: none;
+  padding: 0;
+  border-radius: 2px;
+  text-align: left;
+  pointer-events: auto;
+}
+.earth-interface:hover { color: var(--accent); }
+.earth-interface[aria-pressed='false'] .earth-line { opacity: 0.25; }
+.earth-line {
+  display: inline-block;
+  width: 14px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.earth-line--flown { height: 2px; background: linear-gradient(90deg, #54d6ff, #ffa044); }
+.earth-line--remaining { border-top: 1px dashed #84abd2; }
+.earth-line--interface { border-top: 1px dotted #6c9cdb; }

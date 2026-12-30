@@ -4,7 +4,7 @@
 
 - Repo: `C:\Users\duria\OneDrive\Documents\GitHub\Spacecraft-thermal-digital-reentry-simulation` (branch `main`)
 - Planned app id / product name: `com.reentry.desktop` / **REENTRY**
-- Last updated: 2026-12-29 (Phase 4 implemented and verified)
+- Last updated: 2026-12-29 (Phase 5 implemented and verified)
 
 ---
 
@@ -505,11 +505,15 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - The close-up uses the same playback frame subscription for play and scrub. The canvas redraws on paused camera moves and resizes, and skips drawing while hidden. Recession displacement is ×8, capped at 35% of the starting ablator thickness; the telemetry panel shows actual simulated recession.
 - Production Electron smoke checks the close-up HUD against telemetry for all three presets and exercises hide/restore, resize, and camera controls. Apollo screenshots are generated at `artifacts/smoke/closeup-{entry,peak,peak-side,late}.png`.
 
-### Phase 5 — Middle Earth viewport  ☐
-- [ ] globeTexture (procedural fallback + optional bundled NASA Blue Marble with README credit), earth shader, atmosphere glow, entry-interface ring
-- [ ] trajectory lines (travelled/remaining), marker + projected HTML label, ground track
-- [ ] scale modes EXAG ×12 / TRUE, camera fit, FOLLOW, reset, OrbitControls
-- [ ] Visual verification screenshots
+### Phase 5 — Middle Earth viewport  ✓
+- [x] Bundled 2K NASA Blue Marble day map (credited in README), procedural fallback, Earth shader, atmosphere glow, and switchable 120 km entry-interface ring
+- [x] Travelled/remaining trajectory, surface ground track, and a depth-tested capsule marker with a projected altitude/speed label
+- [x] EXAG ×12 / TRUE, trajectory fit, Follow, Reset View, and damped orbit with mouse and keyboard controls
+- [x] Visual verification screenshots
+
+**Phase 5 notes:**
+- The path uses the scenario's entry latitude, longitude, and heading with the solver's downrange distance. Up to 400 vertices retain endpoints and named events. The line split and capsule marker share the same interpolated position; Earth occludes both the marker and its label.
+- Verification covers all three presets at entry, peak heating, and end, plus the skip-entry apex in both altitude scales. The smoke also checks the actual rendered marker radius, follow on paused seeks and scale changes, the guide, far-side label occlusion, and maximize/restore. Apollo and skip-entry captures are in `artifacts/smoke/earth-*.png`.
 
 ### Phase 6 — Mission drawer, maximize, polish  ☐
 - [ ] MissionDrawer sections + validation + Apply/Reset + derived readouts; custom scenario flow; recompute+autoplay
@@ -566,3 +570,4 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - **2026-12-29 — Phase 2 complete.** Physics core, worker protocol/client, sampling/export helpers, tuned presets, debug report and 25 Vitest cases implemented. `npm test` ✓ (6 files), `npm run typecheck` ✓, `npm run build` ✓. Three nominal presets satisfy §4.8 broad ranges with a real skip rebound; calibrated effective TPS ablation temperatures and documented terminal-speed behavior above. Next: Phase 3 — worker-backed store, playback, telemetry and charts, timeline, and export UI.
 - **2026-12-29 — Phase 3 complete.** Worker-backed Zustand state, mission-relative playback, live telemetry/SVG charts/TPS/limits/events, shared transport/timeline and keyboard controls, CSV/JSON file actions, and About implemented. Independent **Big Pickle** QA found no high/medium regressions; low-severity cleanup and additional regression tests applied. Final checks: `npm run typecheck` ✓; `npm test` ✓ (**11 files / 66 tests**); `npm run build` ✓ (272 kB renderer JS / 85 kB gzip, 22 kB worker); `npm run smoke` ✓ (all three presets at entry/peak/end; real worker under production `app://` + CSP; event seeks, keyboard/repeated Space, scrubbing pause, About, drawer/Escape and maximize/restore; zero console errors/warnings). Wide/compact screenshots inspected, no horizontal overflow; TPS/corridor screenshot at `artifacts/smoke/tps-limits.png`. Native OS file-dialog interaction, dev-mode worker, and packaged installer not reverified in Phase 3; injected bridge tests cover file actions and round-trips. Local pre-pull commit `c9a6070` preserved on `backup/local-main-before-phase3`; current base is GitHub Phase 2 `20cf07b`. Next: Phase 4 close-up 3D viewport.
 - **2026-12-29 — Phase 4 complete.** The synchronized Three.js close-up renders the capsule, surface heating and flux contours, recession and char, detached shock, and wake, with orbit controls and a thermal HUD. Typecheck, 66 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo screenshots inspected for the faint entry shock, bright detached shock and flux contours at peak, and dark char with no visible shock at cooldown. Next: Phase 5 Earth viewport.
+- **2026-12-29 — Phase 5 complete.** The Earth viewport renders the day-lit globe, great-circle route, and live capsule marker with two altitude scales and a follow camera. Typecheck, 69 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo and skip-entry screenshots reviewed in production Electron. Next: Phase 6 mission drawer and polish.

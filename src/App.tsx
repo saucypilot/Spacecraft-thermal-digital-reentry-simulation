@@ -6,7 +6,7 @@ import { EarthViewport } from './ui/EarthViewport';
 import { TelemetryPanel } from './ui/TelemetryPanel';
 import { Timeline } from './ui/Timeline';
 import { MissionDrawer } from './ui/MissionDrawer';
-import { ActivityIcon, GlobeIcon } from './ui/icons';
+import { ActivityIcon } from './ui/icons';
 import { About } from './ui/About';
 import { useSimulationStore, type PanelId } from './state/store';
 import { playback } from './state/playback';
@@ -95,17 +95,7 @@ export default function App() {
         </section>
 
         <section className={panelClass('middle')} data-panel="middle" aria-label="Earth view and trajectory">
-          <PanelHeader
-            title="Earth view"
-            subtitle="Position & trajectory"
-            tone="accent"
-            icon={<GlobeIcon size={15} />}
-            maximized={maximized === 'middle'}
-            onToggleMaximize={() => toggleMax('middle')}
-          />
-          <div className="panel-body">
-            <EarthViewport />
-          </div>
+          <EarthViewport maximized={maximized === 'middle'} onToggleMaximize={() => toggleMax('middle')} />
         </section>
 
         <section className={panelClass('right')} data-panel="right" aria-label="Thermal and telemetry">

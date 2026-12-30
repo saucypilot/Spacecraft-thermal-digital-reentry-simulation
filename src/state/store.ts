@@ -5,6 +5,7 @@ import { createPreset, sanitizeScenario } from '../physics/presets';
 import type { BuiltinPresetId, Scenario, SimulationResult } from '../physics/types';
 import type { ReentryBridge } from '../types/global';
 import { playback, type PlaybackEngine } from './playback';
+import type { EarthScale } from '../viz/earthTrack';
 
 export type PanelId = 'left' | 'middle' | 'right';
 
@@ -27,12 +28,14 @@ export interface SimulationState {
   error: string | null;
   drawerOpen: boolean;
   maximizedPanel: PanelId | null;
-  viewOptions: { earthScale: 'exaggerated' | 'true'; follow: boolean; closeupCamera: 'chase' | 'front' | 'side' };
+  viewOptions: { earthScale: EarthScale; follow: boolean; closeupCamera: 'chase' | 'front' | 'side' };
   applyScenario(scenario: Scenario): Promise<void>;
   applyPreset(id: BuiltinPresetId): Promise<void>;
   cancelRun(): void;
   setDrawerOpen(open: boolean): void;
   toggleMaximize(panel: PanelId): void;
+  setEarthScale(scale: EarthScale): void;
+  setEarthFollow(follow: boolean): void;
   clearError(): void;
   exportCsv(): Promise<void>;
   saveScenario(): Promise<void>;
@@ -96,6 +99,8 @@ export function createSimulationStore(dependencies: StoreDependencies = {}) {
       },
       setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
       toggleMaximize: (panel) => set((state) => ({ maximizedPanel: state.maximizedPanel === panel ? null : panel })),
+      setEarthScale: (earthScale) => set((state) => ({ viewOptions: { ...state.viewOptions, earthScale } })),
+      setEarthFollow: (follow) => set((state) => ({ viewOptions: { ...state.viewOptions, follow } })),
       clearError: () => set({ error: null }),
       exportCsv: () => {
         const result = get().result;
