@@ -26,8 +26,9 @@ export function TelemetryPanel() {
   const events = useMemo(() => result ? [...result.events].sort((a, b) => a.t - b.t) : [], [result]);
   const seek = (t: number) => { playback.setPlaying(false); playback.seek(t); };
   if (!result) return <div className="telemetry">
-    <div className="telemetry-status" role={error ? 'alert' : 'status'}>
-      {error || (loading ? 'Computing trajectory…' : 'No trajectory loaded — run a simulation to view telemetry.')}
+    <div className="telemetry-status">
+      {error ? 'Trajectory unavailable.' : loading ? 'Computing trajectory…' :
+        'No trajectory loaded — run a simulation to view telemetry.'}
     </div>
   </div>;
   const s = sampleScalars(result, time, buffer);

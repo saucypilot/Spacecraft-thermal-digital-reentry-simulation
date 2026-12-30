@@ -43,9 +43,16 @@ export default function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
-        if (aboutOpen) setAboutOpen(false);
-        else if (drawerOpen) setDrawerOpen(false);
-        else if (maximized) toggleMax(maximized);
+        if (aboutOpen) {
+          event.preventDefault();
+          setAboutOpen(false);
+        } else if (drawerOpen) {
+          event.preventDefault();
+          setDrawerOpen(false);
+        } else if (maximized) {
+          event.preventDefault();
+          toggleMax(maximized);
+        }
         return;
       }
       const target = event.target;
@@ -79,8 +86,8 @@ export default function App() {
     <div className="app">
       <TopBar setupOpen={drawerOpen} onOpenSetup={() => setDrawerOpen(true)} onAbout={() => setAboutOpen(true)} />
 
-      {error && <div className="error-banner" role="alert">
-        <span>{error}</span>
+      {error && <div className="error-banner">
+        <span role="alert">{error}</span>
         {!result && <button className="btn" onClick={() => {
           const state = useSimulationStore.getState();
           void state.applyPreset(state.scenario.basePreset ?? 'apollo-lunar');
@@ -89,7 +96,10 @@ export default function App() {
       </div>}
 
       <main className="main" aria-label="Simulation views">
-        {loading && <div className="simulation-status" role="status">Recomputing trajectory…</div>}
+        {loading && <div className="simulation-status" role="status">
+          <span className="simulation-status__spinner" aria-hidden="true" />
+          Recomputing trajectory…
+        </div>}
         <section className={panelClass('left')} data-panel="left" aria-label="Close-up thermal view">
           <CloseupViewport maximized={maximized === 'left'} onToggleMaximize={() => toggleMax('left')} />
         </section>

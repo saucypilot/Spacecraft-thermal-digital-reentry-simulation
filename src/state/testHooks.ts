@@ -11,6 +11,7 @@ export function installTestHooks(): () => void {
       return !!state.result && !state.loading;
     },
     applyPreset: (id: BuiltinPresetId) => useSimulationStore.getState().applyPreset(id),
+    getScenario: () => structuredClone(useSimulationStore.getState().scenario),
     seek: (time: number) => playback.seek(time),
     setPlaying: (playing: boolean) => playback.setPlaying(playing),
     getSkipApexTime: () => {

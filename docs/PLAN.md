@@ -4,7 +4,7 @@
 
 - Repo: `C:\Users\duria\OneDrive\Documents\GitHub\Spacecraft-thermal-digital-reentry-simulation` (branch `main`)
 - Planned app id / product name: `com.reentry.desktop` / **REENTRY**
-- Last updated: 2026-12-29 (Phase 5 implemented and verified)
+- Last updated: 2026-12-29 (Phase 6 implemented and verified)
 
 ---
 
@@ -361,11 +361,11 @@ Scrollable stack (re-renders at ~20 Hz):
 ### 5.8 Mission setup drawer (`MissionDrawer.tsx`)
 
 - Opens from top bar button or `Mission setup` (Esc / backdrop click / X closes). 400 px wide overlay sliding from right over the right column; dim backdrop but keep 3D visible.
-- Sections (each collapsible, default all open; drawer body scrolls):
-  - **Mission** (disabled/hidden when a built-in preset is chosen until "Custom" is active? Simpler: editing any field switches preset label to "Custom"; the preset select lists 3 presets + "Custom"): Entry altitude (100–140 km), Entry velocity (5.0–12.5 km/s), Flight-path angle (−12…−0.5°), Bank angle (0–180°) [if preset has schedule, show a note + allow overriding by switching to constant], Angle of attack (0–15°), Entry site lat (−60…60°), lon (−180…180°), heading (0–360°).
-  - **Vehicle**: Mass (3000–12000 kg), Nose radius (2.0–8.0 m), Base radius (slider in m, max 0.95×Rn, auto-clamped), L/D (0–0.6), CD hypersonic (1.0–1.8).
-  - **Heat shield**: Material select (3 presets, shows property summary table), Ablator thickness (10–80 mm).
-  - Footer sticky: `[Reset to preset]  [Apply & re-run]` (primary). Applying validates/clamps, closes nothing (stays open? close on apply for immediate view; choose close + autoplay), triggers recompute, autoplays from t=0. While open, edits are local draft state; store keeps applied scenario.
+- Sections (each collapsible, default all open; drawer body scrolls). Use the existing scenario validation bounds so supported JSON scenarios can be edited without narrowing their values.
+  - **Mission**: Entry altitude, entry velocity, flight-path angle, bank angle, angle of attack, latitude, longitude, and heading. A loaded or preset bank schedule is kept unless explicitly replaced with constant bank.
+  - **Vehicle**: Mass, nose radius, base radius (max 0.95× nose radius), lift-to-drag ratio, and hypersonic drag coefficient.
+  - **Heat shield**: Material select with property summary and ablator thickness.
+  - Sticky footer: `[Reset to preset]  [Apply & re-run]`. Reset restores the local draft from its base preset; the active run changes only on Apply. Applying validates the draft, closes the drawer, and starts a new run at entry with autoplay. Editing a built-in setup and applying it creates a Custom scenario. Closing without applying discards the draft.
 - Derived readouts shown in drawer: cap half-angle `θ_c`, reference area, shield area, TPS areal mass.
 
 ### 5.9 Top bar, export, save/load
@@ -515,11 +515,15 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - The path uses the scenario's entry latitude, longitude, and heading with the solver's downrange distance. Up to 400 vertices retain endpoints and named events. The line split and capsule marker share the same interpolated position; Earth occludes both the marker and its label.
 - Verification covers all three presets at entry, peak heating, and end, plus the skip-entry apex in both altitude scales. The smoke also checks the actual rendered marker radius, follow on paused seeks and scale changes, the guide, far-side label occlusion, and maximize/restore. Apollo and skip-entry captures are in `artifacts/smoke/earth-*.png`.
 
-### Phase 6 — Mission drawer, maximize, polish  ☐
-- [ ] MissionDrawer sections + validation + Apply/Reset + derived readouts; custom scenario flow; recompute+autoplay
-- [ ] Panel maximize/restore; responsive behavior at 1180×720; loading overlay; error banner
-- [ ] A11y basics (labels, focusable buttons, Esc closes drawer, visible focus ring), consistent typography
-- [ ] About popover + model disclaimer visible in-app
+### Phase 6 — Mission drawer, maximize, polish  ✓
+- [x] MissionDrawer sections + validation + Apply/Reset + derived readouts; custom scenario flow; recompute+autoplay
+- [x] Panel maximize/restore; responsive behavior at 1180×720; loading overlay; error banner
+- [x] A11y basics (labels, focusable buttons, Esc closes drawer, visible focus ring), consistent typography
+- [x] About dialog + model disclaimer visible in-app
+
+**Phase 6 notes:**
+- The drawer shares editable bounds with the scenario sanitizer, keeps display units separate from solver units, and clamps base radius when the nose radius shrinks. Fields outside the drawer are preserved when editing an applied scenario.
+- A native modal dialog keeps keyboard navigation out of the cockpit while the drawer is open. Closing restores focus; if Apply disables the preset selector, focus returns to Mission setup instead.
 
 ### Phase 7 — E2E smoke, icons, packaging, README  ☐
 - [ ] `scripts/smoke.mjs` + `?e2e=1` test hooks + screenshots in `artifacts/screenshots/`; console clean
@@ -571,3 +575,4 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - **2026-12-29 — Phase 3 complete.** Worker-backed Zustand state, mission-relative playback, live telemetry/SVG charts/TPS/limits/events, shared transport/timeline and keyboard controls, CSV/JSON file actions, and About implemented. Independent **Big Pickle** QA found no high/medium regressions; low-severity cleanup and additional regression tests applied. Final checks: `npm run typecheck` ✓; `npm test` ✓ (**11 files / 66 tests**); `npm run build` ✓ (272 kB renderer JS / 85 kB gzip, 22 kB worker); `npm run smoke` ✓ (all three presets at entry/peak/end; real worker under production `app://` + CSP; event seeks, keyboard/repeated Space, scrubbing pause, About, drawer/Escape and maximize/restore; zero console errors/warnings). Wide/compact screenshots inspected, no horizontal overflow; TPS/corridor screenshot at `artifacts/smoke/tps-limits.png`. Native OS file-dialog interaction, dev-mode worker, and packaged installer not reverified in Phase 3; injected bridge tests cover file actions and round-trips. Local pre-pull commit `c9a6070` preserved on `backup/local-main-before-phase3`; current base is GitHub Phase 2 `20cf07b`. Next: Phase 4 close-up 3D viewport.
 - **2026-12-29 — Phase 4 complete.** The synchronized Three.js close-up renders the capsule, surface heating and flux contours, recession and char, detached shock, and wake, with orbit controls and a thermal HUD. Typecheck, 66 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo screenshots inspected for the faint entry shock, bright detached shock and flux contours at peak, and dark char with no visible shock at cooldown. Next: Phase 5 Earth viewport.
 - **2026-12-29 — Phase 5 complete.** The Earth viewport renders the day-lit globe, great-circle route, and live capsule marker with two altitude scales and a follow camera. Typecheck, 69 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo and skip-entry screenshots reviewed in production Electron. Next: Phase 6 mission drawer and polish.
+- **2026-12-29 — Phase 6 complete.** Mission setup now supports editable draft values, bank schedule preservation and override, derived readouts, and Apply with recompute/autoplay. Typecheck, 69 tests, production build, and Big Pickle's Electron smoke passed with no console errors/warnings. Smoke also covers invalid input, discard/reset, focus restoration, and existing panel controls. Compact drawer capture: `artifacts/smoke/compact-drawer.png`. Next: Phase 7 packaging and documentation.

@@ -17,6 +17,31 @@ export const PRESET_LABELS: Record<BuiltinPresetId, string> = {
   'skip-entry': 'Lifting skip entry',
 };
 
+export const SCENARIO_BOUNDS = {
+  entry: {
+    altitude: [40_000, 160_000],
+    velocity: [3_000, 13_500],
+    flightPathAngleDeg: [-30, -0.2],
+    latitudeDeg: [-75, 75],
+    longitudeDeg: [-180, 180],
+    headingDeg: [0, 360],
+    bankAngleDeg: [0, 180],
+    angleOfAttackDeg: [0, 25],
+  },
+  vehicle: {
+    mass: [1_000, 25_000],
+    noseRadius: [1, 12],
+    ldRatio: [0, 0.8],
+    cdHypersonic: [0.8, 2.5],
+    cdSubsonic: [0.3, 1.8],
+  },
+  tps: { ablatorThickness: [0.005, 0.1] },
+} as const;
+
+export function baseRadiusBounds(noseRadius: number): readonly [number, number] {
+  return [0.5, 0.95 * noseRadius];
+}
+
 /** Base template for each preset (fresh clones are handed out via createPreset). */
 const PRESET_TEMPLATES: Record<BuiltinPresetId, Scenario> = {
   'apollo-lunar': {
@@ -156,18 +181,20 @@ function num(value: unknown, fallback: number): number {
 export function sanitizeScenario(input: Scenario): Scenario {
   const presetId: Scenario['preset'] = isBuiltinPresetId(input.preset) ? input.preset : 'custom';
   const ref = createPreset(isBuiltinPresetId(input.basePreset) ? input.basePreset : 'apollo-lunar');
+  const bounds = SCENARIO_BOUNDS;
 
-  const noseRadius = clamp(num(input.vehicle?.noseRadius, ref.vehicle.noseRadius), 1.0, 12.0);
-  const maxBase = 0.95 * noseRadius;
-  const baseRadius = clamp(num(input.vehicle?.baseRadius, ref.vehicle.baseRadius), 0.5, maxBase);
+  const noseRadius = clamp(num(input.vehicle?.noseRadius, ref.vehicle.noseRadius), ...bounds.vehicle.noseRadius);
+  const baseRadius = clamp(num(input.vehicle?.baseRadius, ref.vehicle.baseRadius), ...baseRadiusBounds(noseRadius));
   const material: MaterialId = isMaterialId(input.tps?.material) ? input.tps.material : 'avcoat';
+  const headingPeriod = bounds.entry.headingDeg[1];
+  const heading = num(input.entry?.headingDeg, ref.entry.headingDeg) % headingPeriod;
 
   const scheduleRaw = input.entry?.bankSchedule;
   let bankSchedule: Scenario['entry']['bankSchedule'];
   if (Array.isArray(scheduleRaw) && scheduleRaw.length > 0) {
     bankSchedule = scheduleRaw
       .filter((p) => p && Number.isFinite(p.t) && Number.isFinite(p.bankDeg))
-      .map((p) => ({ t: Math.max(0, p.t), bankDeg: clamp(p.bankDeg, 0, 180) }))
+      .map((p) => ({ t: Math.max(0, p.t), bankDeg: clamp(p.bankDeg, ...bounds.entry.bankAngleDeg) }))
       .sort((a, b) => a.t - b.t);
     if (bankSchedule.length === 0) bankSchedule = undefined;
   }
@@ -181,27 +208,27 @@ export function sanitizeScenario(input: Scenario): Scenario {
         ? input.preset
         : ref.basePreset,
     entry: {
-      altitude: clamp(num(input.entry?.altitude, ref.entry.altitude), 40_000, 160_000),
-      velocity: clamp(num(input.entry?.velocity, ref.entry.velocity), 3_000, 13_500),
-      flightPathAngleDeg: clamp(num(input.entry?.flightPathAngleDeg, ref.entry.flightPathAngleDeg), -30, -0.2),
-      latitudeDeg: clamp(num(input.entry?.latitudeDeg, ref.entry.latitudeDeg), -75, 75),
-      longitudeDeg: clamp(num(input.entry?.longitudeDeg, ref.entry.longitudeDeg), -180, 180),
-      headingDeg: ((num(input.entry?.headingDeg, ref.entry.headingDeg) % 360) + 360) % 360,
-      bankAngleDeg: clamp(num(input.entry?.bankAngleDeg, ref.entry.bankAngleDeg), 0, 180),
+      altitude: clamp(num(input.entry?.altitude, ref.entry.altitude), ...bounds.entry.altitude),
+      velocity: clamp(num(input.entry?.velocity, ref.entry.velocity), ...bounds.entry.velocity),
+      flightPathAngleDeg: clamp(num(input.entry?.flightPathAngleDeg, ref.entry.flightPathAngleDeg), ...bounds.entry.flightPathAngleDeg),
+      latitudeDeg: clamp(num(input.entry?.latitudeDeg, ref.entry.latitudeDeg), ...bounds.entry.latitudeDeg),
+      longitudeDeg: clamp(num(input.entry?.longitudeDeg, ref.entry.longitudeDeg), ...bounds.entry.longitudeDeg),
+      headingDeg: (heading < 0 ? heading + headingPeriod : heading) % headingPeriod,
+      bankAngleDeg: clamp(num(input.entry?.bankAngleDeg, ref.entry.bankAngleDeg), ...bounds.entry.bankAngleDeg),
       bankSchedule,
-      angleOfAttackDeg: clamp(num(input.entry?.angleOfAttackDeg, ref.entry.angleOfAttackDeg), 0, 25),
+      angleOfAttackDeg: clamp(num(input.entry?.angleOfAttackDeg, ref.entry.angleOfAttackDeg), ...bounds.entry.angleOfAttackDeg),
     },
     vehicle: {
-      mass: clamp(num(input.vehicle?.mass, ref.vehicle.mass), 1_000, 25_000),
+      mass: clamp(num(input.vehicle?.mass, ref.vehicle.mass), ...bounds.vehicle.mass),
       noseRadius,
       baseRadius,
-      ldRatio: clamp(num(input.vehicle?.ldRatio, ref.vehicle.ldRatio), 0, 0.8),
-      cdHypersonic: clamp(num(input.vehicle?.cdHypersonic, ref.vehicle.cdHypersonic), 0.8, 2.5),
-      cdSubsonic: clamp(num(input.vehicle?.cdSubsonic, ref.vehicle.cdSubsonic), 0.3, 1.8),
+      ldRatio: clamp(num(input.vehicle?.ldRatio, ref.vehicle.ldRatio), ...bounds.vehicle.ldRatio),
+      cdHypersonic: clamp(num(input.vehicle?.cdHypersonic, ref.vehicle.cdHypersonic), ...bounds.vehicle.cdHypersonic),
+      cdSubsonic: clamp(num(input.vehicle?.cdSubsonic, ref.vehicle.cdSubsonic), ...bounds.vehicle.cdSubsonic),
     },
     tps: {
       material,
-      ablatorThickness: clamp(num(input.tps?.ablatorThickness, MATERIALS[material].defaultThickness), 0.005, 0.1),
+      ablatorThickness: clamp(num(input.tps?.ablatorThickness, MATERIALS[material].defaultThickness), ...bounds.tps.ablatorThickness),
       insulationThickness: clamp(num(input.tps?.insulationThickness, ref.tps.insulationThickness), 0.002, 0.05),
       structureThickness: clamp(num(input.tps?.structureThickness, DEFAULT_STRUCTURE_THICKNESS), 0.002, 0.04),
     },

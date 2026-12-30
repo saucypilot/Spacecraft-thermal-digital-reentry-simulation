@@ -49,13 +49,15 @@ export function TopBar({ setupOpen, onOpenSetup, onAbout }: TopBarProps) {
               else onOpenSetup();
             }}>
             {BUILTIN_PRESET_IDS.map((id) => <option key={id} value={id}>{PRESET_LABELS[id]}</option>)}
-            <option value="custom">Custom…</option>
+            <option value="custom">{scenario.preset === 'custom' ? 'Custom' : 'Custom…'}</option>
           </select>
         </label>
         <button
           type="button"
           className={`btn btn--primary${setupOpen ? ' is-active' : ''}`}
           onClick={onOpenSetup}
+          disabled={ioBusy}
+          aria-haspopup="dialog"
           aria-expanded={setupOpen}
           aria-controls="mission-drawer"
           title="Open mission setup"

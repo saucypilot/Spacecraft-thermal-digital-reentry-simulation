@@ -147,17 +147,216 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     if (hooks.getState().playing) throw new Error('Shortcut intercepted focused input');
     document.querySelector('[aria-label="About REENTRY"]').click();
     await settle();
-    const about = document.querySelector('dialog');
+    const about = document.querySelector('dialog[aria-labelledby="about-title"], dialog.about-dialog');
     if (!about?.open || !about.textContent.includes('not certified CFD')) throw new Error('About dialog failed');
     about.dispatchEvent(new Event('cancel', { cancelable: true }));
     await settle();
-    if (document.querySelector('dialog')) throw new Error('About close failed');
-    document.querySelector('[aria-controls="mission-drawer"]').click();
+    const aboutStillOpen = document.querySelector('dialog[aria-labelledby="about-title"], dialog.about-dialog');
+    if (aboutStillOpen?.open) throw new Error('About close failed');
+    const setupTrigger = document.querySelector('[aria-controls="mission-drawer"]');
+    const drawer = document.querySelector('#mission-drawer');
+    if (!setupTrigger || !drawer) throw new Error('Mission setup drawer controls missing');
+    const drawerOpen = () => drawer.classList.contains('is-open') || (drawer.matches?.('dialog') && drawer.open);
+    const drawerButton = (label) => {
+      const form = drawer.querySelector('form');
+      return [...(form ?? drawer).querySelectorAll('button')].find((node) => node.textContent?.trim().replace(/\\s+/g, ' ') === label);
+    };
+    const fieldById = (id) => {
+      const form = drawer.querySelector('form');
+      return (form ?? drawer).querySelector('#' + id);
+    };
+    const setFieldValue = (control, value) => {
+      const proto = control instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+        : control instanceof HTMLSelectElement ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+      descriptor?.set?.call(control, String(value));
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const waitFor = async (predicate, label, timeoutMs = 30000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(label);
+    };
+    const waitForReady = async (label) => {
+      await waitFor(() => hooks.ready && !!hooks.getScenario() && !hooks.getState().loading, label);
+      await settle();
+    };
+
+    await hooks.applyPreset('apollo-lunar');
+    await waitForReady('Apollo preset did not load for drawer test');
+    hooks.setPlaying(false);
+    hooks.seek(hooks.getState().peakTime);
     await settle();
-    if (!document.querySelector('.drawer.is-open')) throw new Error('Drawer did not open');
+
+    setupTrigger.click();
+    await settle();
+    if (!drawerOpen()) throw new Error('Drawer did not open');
+    if (!drawer.querySelector('form')) throw new Error('Mission setup form did not mount');
+
+    let applyBtn = drawerButton('Apply & re-run');
+    let resetBtn = drawerButton('Reset to preset');
+    if (!applyBtn || !resetBtn) throw new Error('Drawer action controls missing (expected Reset to preset / Apply & re-run)');
+
+    // #mission-velocity is km/s in UI; store scenario uses SI m/s.
+    let velocityField = fieldById('mission-velocity');
+    if (!(velocityField instanceof HTMLInputElement)) throw new Error('Drawer velocity field missing for draft/apply test');
+    const appliedBefore = hooks.getScenario();
+    const originalVelocityKmS = Number(velocityField.value);
+    if (!Number.isFinite(originalVelocityKmS)) throw new Error('Drawer velocity field did not expose numeric value');
+    const originalVelocityMs = appliedBefore.entry.velocity;
+    if (Math.abs(originalVelocityKmS * 1000 - originalVelocityMs) > 5) {
+      throw new Error('Drawer velocity field not in expected km/s units (got ' + originalVelocityKmS + ' vs store ' + originalVelocityMs + ' m/s)');
+    }
+
+    // Draft isolation: edit draft, do not apply.
+    setFieldValue(velocityField, (originalVelocityKmS + 0.123).toFixed(3));
+    await settle();
+    velocityField = fieldById('mission-velocity');
+    if (Math.abs(Number(velocityField.value) - (originalVelocityKmS + 0.123)) > 0.01) {
+      throw new Error('Drawer draft edit did not update velocity field');
+    }
+    if (hooks.getScenario().entry.velocity !== appliedBefore.entry.velocity) {
+      throw new Error('Drawer draft edit leaked into applied scenario before apply');
+    }
+
+    // Discard/cancel should not apply draft.
     key('Escape');
     await settle();
-    if (document.querySelector('.drawer.is-open')) throw new Error('Escape did not close drawer');
+    if (drawerOpen()) throw new Error('Escape did not close drawer');
+    if (document.activeElement !== setupTrigger) throw new Error('Drawer close did not restore focus to setup trigger');
+    if (hooks.getScenario().entry.velocity !== appliedBefore.entry.velocity) throw new Error('Discarded draft changed applied scenario');
+
+    // Reopen: form remounts, draft must be reset to applied scenario.
+    setupTrigger.click();
+    await settle();
+    if (!drawerOpen() || !drawer.querySelector('form')) throw new Error('Drawer did not reopen');
+    velocityField = fieldById('mission-velocity');
+    if (!(velocityField instanceof HTMLInputElement) || Math.abs(Number(velocityField.value) - originalVelocityKmS) > 0.01) {
+      throw new Error('Discarded draft was not isolated after reopen');
+    }
+    setFieldValue(velocityField, Number(velocityField.max) + 1);
+    await settle();
+    if (velocityField.getAttribute('aria-invalid') !== 'true' || !drawerButton('Apply & re-run').disabled) {
+      throw new Error('Out-of-range draft was not blocked');
+    }
+
+    // Reset to preset should restore the base preset values in the draft.
+    setFieldValue(velocityField, (originalVelocityKmS + 0.321).toFixed(3));
+    await settle();
+    resetBtn = drawerButton('Reset to preset');
+    if (!resetBtn) throw new Error('Reset to preset missing after reopen');
+    resetBtn.click();
+    await settle();
+    velocityField = fieldById('mission-velocity');
+    if (!(velocityField instanceof HTMLInputElement) || Math.abs(Number(velocityField.value) - originalVelocityKmS) > 0.01) {
+      throw new Error('Reset to preset did not restore Apollo preset velocity draft');
+    }
+
+    // Real custom apply: change velocity, apply, verify applied scenario + autoplay restart + sync.
+    const customVelocityKmS = Number((originalVelocityKmS + 0.25).toFixed(3));
+    setFieldValue(velocityField, customVelocityKmS);
+    await settle();
+    applyBtn = drawerButton('Apply & re-run');
+    if (!applyBtn) throw new Error('Apply & re-run missing before custom apply');
+    applyBtn.click();
+    const restart = hooks.getState();
+    if (!restart.loading || restart.time !== 0) throw new Error('Custom Apply did not reset to entry');
+    await waitForReady('Custom apply did not finish');
+    const appliedCustom = hooks.getScenario();
+    if (appliedCustom.preset !== 'custom') throw new Error('Custom apply did not mark scenario as custom');
+    if (Math.abs(appliedCustom.entry.velocity - customVelocityKmS * 1000) > 5) {
+      throw new Error('Custom apply did not update applied velocity (expected ~' + (customVelocityKmS * 1000) + ', got ' + appliedCustom.entry.velocity + ')');
+    }
+    const stateAfterApply = hooks.getState();
+    if (!stateAfterApply.playing) throw new Error('Custom apply did not restart autoplay');
+    // Pause immediately after observing autoplay restart so downstream checks are deterministic.
+    hooks.setPlaying(false);
+    hooks.seek(0);
+    await settle();
+    const rangeAfterApply = document.querySelector('input[aria-label="Mission time"]');
+    if (!rangeAfterApply || Math.abs(Number(rangeAfterApply.value)) > 0.05) {
+      throw new Error('Timeline did not synchronize after custom apply/seek-to-start');
+    }
+    const hudAlt = document.querySelector('[data-earth-altitude]')?.textContent;
+    const telemAlt = document.querySelectorAll('.tile__value')[0]?.textContent;
+    if (!hudAlt || hudAlt !== telemAlt) throw new Error('Earth HUD did not synchronize after custom apply');
+
+    // Focus restoration after normal close path: reopen then close via Close button.
+    setupTrigger.click();
+    await settle();
+    if (!drawerOpen() || !drawer.querySelector('form')) throw new Error('Drawer did not open for close-button focus test');
+    const closeBtnNow = drawerButton('Close') ?? drawer.querySelector('button[aria-label*="Close"]');
+    closeBtnNow?.click();
+    await settle();
+    if (drawerOpen()) throw new Error('Close button did not close drawer');
+    if (document.activeElement !== setupTrigger) throw new Error('Close button did not restore focus to setup trigger');
+
+    // Scheduled bank retained/overridden.
+    await hooks.applyPreset('skip-entry');
+    await waitForReady('Skip-entry preset did not load for bank schedule test');
+    hooks.setPlaying(false);
+    await settle();
+    const skipApplied = hooks.getScenario();
+    if (!Array.isArray(skipApplied.entry.bankSchedule) || skipApplied.entry.bankSchedule.length === 0) {
+      throw new Error('Skip-entry preset missing bank schedule');
+    }
+    setupTrigger.click();
+    await settle();
+    if (!drawerOpen() || !drawer.querySelector('form')) throw new Error('Drawer did not open for bank schedule test');
+
+    // Retain schedule by default: applying without schedule override should keep schedule.
+    const retainApply = drawerButton('Apply & re-run');
+    if (!retainApply) throw new Error('Apply & re-run missing during bank retain test');
+    retainApply.click();
+    await waitForReady('Skip-entry apply did not finish');
+    const skipAfterRetain = hooks.getScenario();
+    if (!Array.isArray(skipAfterRetain.entry.bankSchedule) || skipAfterRetain.entry.bankSchedule.length === 0) {
+      throw new Error('Scheduled bank was not retained when no override was made');
+    }
+
+    // Override path: constant-bank checkbox overrides schedule.
+    setupTrigger.click();
+    await settle();
+    if (!drawerOpen() || !drawer.querySelector('form')) throw new Error('Drawer did not reopen for bank override test');
+    const constantBank = drawer.querySelector('.mission-drawer__bank input[type="checkbox"]');
+    if (!(constantBank instanceof HTMLInputElement)) {
+      throw new Error('Constant-bank override checkbox missing for scheduled-bank scenario');
+    }
+    if (!constantBank.checked) {
+      constantBank.click();
+      await settle();
+    }
+    const bankAngleField = fieldById('mission-bankAngleDeg');
+    if (!(bankAngleField instanceof HTMLInputElement) || bankAngleField.disabled) {
+      throw new Error('Bank angle field was not enabled for constant-bank override');
+    }
+    const overrideBankAngle = Number(bankAngleField.value) + 10;
+    setFieldValue(bankAngleField, overrideBankAngle);
+    await settle();
+    const overrideApply = drawerButton('Apply & re-run');
+    if (!overrideApply) throw new Error('Apply & re-run missing during bank override test');
+    overrideApply.click();
+    await waitForReady('Bank override apply did not finish');
+    const skipAfterOverride = hooks.getScenario();
+    if (Array.isArray(skipAfterOverride.entry.bankSchedule) && skipAfterOverride.entry.bankSchedule.length > 0) {
+      throw new Error('Bank schedule override did not clear the schedule');
+    }
+    if (Math.abs(skipAfterOverride.entry.bankAngleDeg - overrideBankAngle) > 0.01) {
+      throw new Error('Constant bank override did not apply edited bank angle (expected ' + overrideBankAngle + ', got ' + skipAfterOverride.entry.bankAngleDeg + ')');
+    }
+
+    // Restore expected baseline for downstream smoke checks.
+    await hooks.applyPreset('apollo-lunar');
+    await waitForReady('Apollo preset did not reload after drawer test');
+    hooks.setPlaying(false);
+    hooks.seek(hooks.getState().peakTime);
+    await settle();
+
     document.querySelector('[data-panel="right"] .panel-actions button').click();
     await settle();
     if (document.querySelectorAll('.panel--hidden').length !== 2) throw new Error('Maximize failed');
@@ -336,6 +535,27 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
   await new Promise((resolve) => setTimeout(resolve, 150));
   const compact = await win.webContents.capturePage();
   await fs.writeFile(path.join(outDir, 'compact.png'), compact.toPNG());
+  await win.webContents.executeJavaScript(`(async () => {
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const trigger = document.querySelector('[aria-controls="mission-drawer"]');
+    trigger?.click();
+    await settle();
+    const drawer = document.querySelector('#mission-drawer');
+    const open = drawer && (drawer.classList.contains('is-open') || (drawer.matches?.('dialog') && drawer.open));
+    if (!open) throw new Error('Drawer did not open for compact capture');
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  const compactDrawer = await win.webContents.capturePage();
+  await fs.writeFile(path.join(outDir, 'compact-drawer.png'), compactDrawer.toPNG());
+  await win.webContents.executeJavaScript(`(async () => {
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const drawer = document.querySelector('#mission-drawer');
+    const closeBtn = drawer?.querySelector('button[aria-label*="Close mission setup"], button[aria-label*="Close"]');
+    if (closeBtn instanceof HTMLButtonElement) closeBtn.click();
+    else window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 150));
   const info = await win.webContents.executeJavaScript(`(() => {
     const rect = (sel) => {
       const el = document.querySelector(sel);

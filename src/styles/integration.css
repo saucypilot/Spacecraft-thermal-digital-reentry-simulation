@@ -4,10 +4,24 @@
   inset: 0;
   display: grid;
   place-content: center;
+  justify-items: center;
+  gap: 10px;
   background: rgb(4 6 10 / 65%);
   color: var(--accent);
   font-size: 14px;
   animation: delayed-status 120ms step-end;
+}
+.simulation-status__spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: simulation-spin 0.8s linear infinite;
+}
+@keyframes simulation-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .simulation-status__spinner { animation: none; }
 }
 @keyframes delayed-status {
   from { opacity: 0; }
@@ -23,7 +37,11 @@
   font-size: 12px;
   border-bottom: 1px solid var(--danger);
 }
-.error-banner span { flex: 1; }
+.error-banner span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .about-dialog {
   max-width: min(600px, 90vw);
   border: 1px solid var(--line-strong);
