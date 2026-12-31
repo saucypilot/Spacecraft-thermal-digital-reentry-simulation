@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const isE2E = process.env.REENTRY_E2E === '1';
 const smokeOut = process.env.REENTRY_SMOKE_OUT;
+const isSmoke = isE2E && Boolean(smokeOut);
 const APP_ORIGIN = 'app://reentry';
 const distDir = path.join(__dirname, '..', 'dist');
 const preloadPath = path.join(__dirname, 'preload.js');
@@ -36,6 +37,14 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 const consoleLog: ConsoleRecord[] = [];
+// Only the opt-in E2E main process can script file selections. Ordinary launches
+// always use native dialogs; no extra renderer IPC or arbitrary filesystem API is exposed.
+const smokeDialogs: { operation: 'save' | 'open'; filePath?: string; canceled?: boolean }[] = [];
+function takeSmokeDialog(operation: 'save' | 'open') {
+  const choice = smokeDialogs.shift();
+  if (!choice || choice.operation !== operation) throw new Error(`Unexpected smoke ${operation} dialog`);
+  return { canceled: choice.canceled ?? false, filePath: choice.filePath, filePaths: choice.filePath ? [choice.filePath] : [] };
+}
 
 function registerAppProtocol(): void {
   protocol.handle('app', async (request) => {
@@ -65,10 +74,74 @@ function attachConsoleCapture(win: BrowserWindow): void {
   });
 }
 
+/** Exercise the real preload/IPC/disk path with deterministic picker selections. */
+async function verifySmokeFiles(win: BrowserWindow, outDir: string) {
+  const directory = path.join(outDir, 'files');
+  await fs.mkdir(directory, { recursive: true });
+  const scenarioPath = path.join(directory, 'scenario.json');
+  const csvPath = path.join(directory, 'telemetry.csv');
+  await win.webContents.executeJavaScript(`(async () => {
+    await window.__reentryTest.applyPreset('skip-entry');
+    window.__reentryTest.setPlaying(false);
+  })()`);
+  const expected = await win.webContents.executeJavaScript('window.__reentryTest.getScenario()');
+  smokeDialogs.push({ operation: 'save', filePath: scenarioPath });
+  await win.webContents.executeJavaScript('window.__reentryTest.saveScenario()');
+  const saved = JSON.parse(await fs.readFile(scenarioPath, 'utf8'));
+  if (saved.format !== 'reentry.scenario/1' || JSON.stringify(saved.scenario) !== JSON.stringify(expected)) {
+    throw new Error('Saved scenario does not match the applied scheduled scenario');
+  }
+  smokeDialogs.push({ operation: 'save', filePath: csvPath });
+  await win.webContents.executeJavaScript('window.__reentryTest.exportCsv()');
+  const csv = (await fs.readFile(csvPath, 'utf8')).trimEnd().split('\n');
+  const state = await win.webContents.executeJavaScript('window.__reentryTest.getState()');
+  if (!csv.slice(0, 3).every(line => line.startsWith('#')) ||
+      csv[3] !== 't_s,altitude_km,velocity_m_s,mach,gamma_deg,dynamic_pressure_pa,q_conv_W_m2,q_rad_W_m2,q_total_W_m2,heat_load_MJ_m2,surface_temp_K,backface_temp_K,recession_mm,remaining_ablator_mm,mass_loss_kg,load_factor_g,shock_standoff_m' ||
+      csv.length !== state.samples + 4 ||
+      !csv.slice(4).every(line => line.split(',').length === 17 && line.split(',').every(value => Number.isFinite(Number(value))))) {
+    throw new Error('Exported CSV rows, units header or values are invalid');
+  }
+  await win.webContents.executeJavaScript("window.__reentryTest.applyPreset('leo-return')");
+  smokeDialogs.push({ operation: 'open', filePath: scenarioPath });
+  await win.webContents.executeJavaScript('window.__reentryTest.loadScenario()');
+  const loaded = await win.webContents.executeJavaScript('window.__reentryTest.getScenario()');
+  if (JSON.stringify(loaded) !== JSON.stringify(expected)) throw new Error('Scenario load round-trip lost fields or bank schedule');
+  smokeDialogs.push({ operation: 'save', canceled: true });
+  await win.webContents.executeJavaScript('window.__reentryTest.saveScenario()');
+  smokeDialogs.push({ operation: 'open', canceled: true });
+  await win.webContents.executeJavaScript('window.__reentryTest.loadScenario()');
+  const canceled = await win.webContents.executeJavaScript('window.__reentryTest.getState()');
+  if (canceled.error || !canceled.samples || canceled.preset !== expected.preset) throw new Error('File cancellation changed simulation state');
+  const malformedPath = path.join(directory, 'invalid.json');
+  await fs.writeFile(malformedPath, '{not valid json', 'utf8');
+  smokeDialogs.push({ operation: 'open', filePath: malformedPath });
+  await win.webContents.executeJavaScript('window.__reentryTest.loadScenario()');
+  const invalid = await win.webContents.executeJavaScript('window.__reentryTest.getState()');
+  if (!invalid.error?.includes('not valid JSON') || !invalid.samples) throw new Error('Malformed file did not report an error and preserve the result');
+  smokeDialogs.push({ operation: 'save', filePath: path.join(directory, 'missing-directory', 'cannot-save.json') });
+  await win.webContents.executeJavaScript('window.__reentryTest.saveScenario()');
+  const failedWrite = await win.webContents.executeJavaScript('window.__reentryTest.getState()');
+  if (!failedWrite.error || !failedWrite.samples) throw new Error('Disk write failure did not preserve simulation state');
+  if (smokeDialogs.length) throw new Error('Scripted file dialog was not consumed');
+  await win.webContents.executeJavaScript(`(async () => {
+    await window.__reentryTest.applyPreset('apollo-lunar');
+    window.__reentryTest.setPlaying(false);
+  })()`);
+  return {
+    roundTrip: true, csv: true, cancellation: true, malformed: true, writeFailure: true,
+    dialogs: 'Scripted selections; native picker UI not automated',
+    scenario: 'files/scenario.json', telemetry: 'files/telemetry.csv',
+  };
+}
+
 async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> {
+  if (process.env.REENTRY_SMOKE_EXPECT_PACKAGED &&
+      String(app.isPackaged) !== process.env.REENTRY_SMOKE_EXPECT_PACKAGED) {
+    throw new Error('Smoke launched the wrong application mode');
+  }
+  win.setContentSize(1440, 900);
   // The smoke must wait for real worker data, not merely a mounted shell.
-  try {
-    await win.webContents.executeJavaScript(`(async () => {
+  await win.webContents.executeJavaScript(`(async () => {
       const deadline = Date.now() + 30000;
       while (!window.__reentryTest?.ready) {
         const state = window.__reentryTest?.getState();
@@ -76,13 +149,13 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
         if (Date.now() > deadline) throw new Error('Timed out waiting for simulation worker');
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-    })()`);
-  } catch (error) {
-    console.error('Simulation bootstrap failed:', error);
-    app.exit(1);
-    return;
-  }
+  })()`);
   await fs.mkdir(outDir, { recursive: true });
+  const screenshots: string[] = [];
+  const saveCapture = async (name: string, image: Electron.NativeImage) => {
+    await fs.writeFile(path.join(outDir, name), image.toPNG());
+    screenshots.push(name);
+  };
   const integration = await win.webContents.executeJavaScript(`(async () => {
     const hooks = window.__reentryTest;
     const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -381,10 +454,61 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     await settle();
     return { missions, controls: true, state: hooks.getState() };
   })()`);
+  const files = await verifySmokeFiles(win, outDir);
+  const performance = await win.webContents.executeJavaScript(`(async () => {
+    const hooks = window.__reentryTest;
+    hooks.seek(hooks.getState().peakTime);
+    hooks.setPlaying(true);
+    const times = [];
+    await new Promise(resolve => {
+      const frame = time => {
+        times.push(time);
+        if (times.length === 91) resolve();
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    hooks.setPlaying(false);
+    return { frames: 90, fps: 90000 / (times.at(-1) - times[0]), dpr: devicePixelRatio };
+  })()`);
+  // Capture the actual full cockpit, not just telemetry values, for every mission/phase.
+  for (const preset of ['apollo-lunar', 'leo-return', 'skip-entry']) {
+    await win.webContents.executeJavaScript(`window.__reentryTest.applyPreset(${JSON.stringify(preset)})`);
+    for (const phase of ['entry', 'peak-heating', 'late']) {
+      await win.webContents.executeJavaScript(`(async (phase) => {
+        const hooks = window.__reentryTest;
+        hooks.setPlaying(false);
+        const { peakTime, duration } = hooks.getState();
+        const time = phase === 'entry' ? 0 : phase === 'late' ? duration : peakTime;
+        hooks.seek(time);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (const selector of ['.closeup-canvas canvas', '.earth-canvas canvas']) {
+          const canvas = document.querySelector(selector);
+          if (!canvas || Number(canvas.dataset.drawnTime) !== time) throw new Error('Stale capture: ' + selector);
+        }
+      })(${JSON.stringify(phase)})`);
+      await new Promise(resolve => setTimeout(resolve, 150));
+      await saveCapture(`${preset}-${phase}.png`, await win.webContents.capturePage());
+    }
+  }
+  await win.webContents.executeJavaScript(`(async () => {
+    const hooks = window.__reentryTest;
+    await hooks.applyPreset('apollo-lunar');
+    hooks.setPlaying(false);
+    hooks.seek(hooks.getState().peakTime);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  })()`);
   // Renderer rAF settles the DOM; allow the GPU compositor to present before capturePage.
   await new Promise((resolve) => setTimeout(resolve, 150));
+  const wideLayout = await win.webContents.executeJavaScript(`({
+    width: innerWidth, height: innerHeight, horizontalOverflow: document.documentElement.scrollWidth > innerWidth
+  })`);
+  if (wideLayout.width !== 1440 || wideLayout.height !== 900 || wideLayout.horizontalOverflow) {
+    throw new Error('Wide layout does not fit the requested 1440×900 content viewport');
+  }
   const image = await win.webContents.capturePage();
-  await fs.writeFile(path.join(outDir, 'shell.png'), image.toPNG());
+  await saveCapture('shell.png', image);
+  await saveCapture('layout-wide.png', image);
   const earthRect: Electron.Rectangle = await win.webContents.executeJavaScript(`(() => {
     const { x, y, width, height } = document.querySelector('[data-panel="middle"]').getBoundingClientRect();
     return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
@@ -425,7 +549,7 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     if (phase.startsWith('peak') ? hotPixels < 100 : hotPixels > 100) {
       throw new Error(`Unexpected plasma colors in ${phase} capture (${hotPixels} warm samples)`);
     }
-    await fs.writeFile(path.join(outDir, `closeup-${phase}.png`), closeup.toPNG());
+    await saveCapture(`closeup-${phase}.png`, closeup);
     if (phase !== 'peak-side') {
       const globe = closeup.crop(earthRect);
       const bitmap = globe.toBitmap();
@@ -434,7 +558,7 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
         if (bitmap[i] > 60 && bitmap[i] > bitmap[i + 2] + 15) blues++;
       }
       if (blues < 1000) throw new Error(`Earth globe missing in ${phase} capture`);
-      await fs.writeFile(path.join(outDir, `earth-${phase}.png`), globe.toPNG());
+      await saveCapture(`earth-${phase}.png`, globe);
     }
   }
   await win.webContents.executeJavaScript(`(async () => {
@@ -522,7 +646,7 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     })(${JSON.stringify(scale)})`);
     await new Promise((resolve) => setTimeout(resolve, 150));
     const skip = await win.webContents.capturePage(earthRect);
-    await fs.writeFile(path.join(outDir, `earth-skip-${scale}.png`), skip.toPNG());
+    await saveCapture(`earth-skip-${scale}.png`, skip);
   }
   await win.webContents.executeJavaScript(`(async () => {
     document.querySelector('.earth-controls button:first-child').click();
@@ -531,10 +655,11 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     hooks.setPlaying(false);
     hooks.seek(hooks.getState().peakTime);
   })()`);
-  win.setSize(1180, 720);
+  win.setContentSize(1180, 720);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const compact = await win.webContents.capturePage();
-  await fs.writeFile(path.join(outDir, 'compact.png'), compact.toPNG());
+  await saveCapture('compact.png', compact);
+  await saveCapture('layout-compact.png', compact);
   await win.webContents.executeJavaScript(`(async () => {
     const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const trigger = document.querySelector('[aria-controls="mission-drawer"]');
@@ -543,10 +668,17 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     const drawer = document.querySelector('#mission-drawer');
     const open = drawer && (drawer.classList.contains('is-open') || (drawer.matches?.('dialog') && drawer.open));
     if (!open) throw new Error('Drawer did not open for compact capture');
+    await Promise.all(drawer.getAnimations().map(animation => animation.finished.catch(() => {})));
+    const rect = drawer.getBoundingClientRect();
+    if (rect.left < 0 || rect.right > innerWidth + 1 || rect.bottom > innerHeight + 1) {
+      throw new Error('Mission drawer overflows the compact viewport: ' + JSON.stringify({
+        left: rect.left, right: rect.right, bottom: rect.bottom, width: innerWidth, height: innerHeight
+      }));
+    }
   })()`);
   await new Promise((resolve) => setTimeout(resolve, 280));
   const compactDrawer = await win.webContents.capturePage();
-  await fs.writeFile(path.join(outDir, 'compact-drawer.png'), compactDrawer.toPNG());
+  await saveCapture('compact-drawer.png', compactDrawer);
   await win.webContents.executeJavaScript(`(async () => {
     const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const drawer = document.querySelector('#mission-drawer');
@@ -582,10 +714,18 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
     };
   })()`);
   const result = {
+    status: 'passed',
+    runId: process.env.REENTRY_SMOKE_RUN_ID ?? 'manual',
+    packaged: app.isPackaged,
+    version: app.getVersion(),
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     info,
+    layouts: { wide: wideLayout, compact: info.viewport },
     integration,
+    files,
+    performance,
+    screenshots,
     console: consoleLog,
   };
   await win.webContents.executeJavaScript(`(async () => {
@@ -597,9 +737,15 @@ async function runShellSmoke(win: BrowserWindow, outDir: string): Promise<void> 
   })()`);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const profileImage = await win.webContents.capturePage();
-  await fs.writeFile(path.join(outDir, 'tps-limits.png'), profileImage.toPNG());
+  await saveCapture('tps-limits.png', profileImage);
+  const warnings = consoleLog.filter(entry => ['warning', 'warn', 'error', 'level-2', 'level-3'].includes(entry.level));
+  if (warnings.length) throw new Error(`Renderer produced ${warnings.length} console warnings/errors`);
+  if (info.horizontalOverflow || info.viewport.w !== 1180 || info.viewport.h !== 720) {
+    throw new Error('Compact layout does not fit the requested 1180×720 content viewport');
+  }
   await fs.writeFile(path.join(outDir, 'shell.json'), JSON.stringify(result, null, 2));
-  console.log(JSON.stringify(result, null, 2));
+  await fs.writeFile(path.join(outDir, 'summary.json'), JSON.stringify(result, null, 2));
+  console.log(`Smoke evidence saved to ${outDir} (${performance.fps.toFixed(1)} fps observed)`);
   app.quit();
 }
 
@@ -643,8 +789,15 @@ function createWindow(): BrowserWindow {
   });
 
   win.webContents.once('did-finish-load', () => {
-    if (smokeOut) void runShellSmoke(win, smokeOut).catch((error) => {
+    if (isSmoke && smokeOut) void runShellSmoke(win, smokeOut).catch(async (error) => {
       console.error('Smoke integration failed:', error);
+      await fs.mkdir(smokeOut, { recursive: true }).then(() => fs.writeFile(path.join(smokeOut, 'summary.json'), JSON.stringify({
+        status: 'failed',
+        runId: process.env.REENTRY_SMOKE_RUN_ID ?? 'manual',
+        packaged: app.isPackaged,
+        error: error instanceof Error ? error.stack : String(error),
+        console: consoleLog,
+      }, null, 2))).catch((writeError) => console.error('Could not save failure evidence:', writeError));
       app.exit(1);
     });
   });
@@ -675,7 +828,7 @@ function registerIpc(): void {
 
   ipcMain.handle('reentry:save-text', async (_event, req: SaveTextRequest) => {
     if (!mainWindow) return { saved: false };
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    const { canceled, filePath } = isSmoke ? takeSmokeDialog('save') : await dialog.showSaveDialog(mainWindow, {
       title: req.title,
       defaultPath: req.defaultPath,
       filters: req.filters,
@@ -691,7 +844,7 @@ function registerIpc(): void {
 
   ipcMain.handle('reentry:open-text', async (_event, req: OpenTextRequest) => {
     if (!mainWindow) return { opened: false };
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    const { canceled, filePaths } = isSmoke ? takeSmokeDialog('open') : await dialog.showOpenDialog(mainWindow, {
       title: req.title,
       properties: ['openFile'],
       filters: req.filters,

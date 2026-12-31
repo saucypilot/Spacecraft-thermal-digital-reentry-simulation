@@ -12,6 +12,13 @@ export function installTestHooks(): () => void {
     },
     applyPreset: (id: BuiltinPresetId) => useSimulationStore.getState().applyPreset(id),
     getScenario: () => structuredClone(useSimulationStore.getState().scenario),
+    exportCsv: () => useSimulationStore.getState().exportCsv(),
+    saveScenario: () => useSimulationStore.getState().saveScenario(),
+    loadScenario: () => useSimulationStore.getState().loadScenario(),
+    getPeakScrubTimes: () => {
+      const result = useSimulationStore.getState().result;
+      return result ? [0, result.events.find(event => event.type === 'peak-heating')?.t ?? 0, result.meta.duration] : [];
+    },
     seek: (time: number) => playback.seek(time),
     setPlaying: (playing: boolean) => playback.setPlaying(playing),
     getSkipApexTime: () => {

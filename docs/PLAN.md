@@ -4,7 +4,7 @@
 
 - Repo: `C:\Users\duria\OneDrive\Documents\GitHub\Spacecraft-thermal-digital-reentry-simulation` (branch `main`)
 - Planned app id / product name: `com.reentry.desktop` / **REENTRY**
-- Last updated: 2026-12-29 (Phase 6 implemented and verified)
+- Last updated: 2026-12-30 (Phase 7 implemented, packaged, verified, and independently reviewed)
 
 ---
 
@@ -525,11 +525,18 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - The drawer shares editable bounds with the scenario sanitizer, keeps display units separate from solver units, and clamps base radius when the nose radius shrinks. Fields outside the drawer are preserved when editing an applied scenario.
 - A native modal dialog keeps keyboard navigation out of the cockpit while the drawer is open. Closing restores focus; if Apply disables the preset selector, focus returns to Mission setup instead.
 
-### Phase 7 — E2E smoke, icons, packaging, README  ☐
-- [ ] `scripts/smoke.mjs` + `?e2e=1` test hooks + screenshots in `artifacts/screenshots/`; console clean
-- [ ] Icon generation; `npm run dist:win` → installer + run unpacked exe smoke (if feasible) and visually check
-- [ ] README: overview with screenshots, features, model equations/assumptions/limitations, references, controls, scripts, packaging & signing notes, verification results
-- [ ] Final `npm run typecheck && npm test && npm run build && npm run dist:win`; update Progress Log here
+### Phase 7 — E2E smoke, icons, packaging, README  ☑
+- [x] `scripts/smoke.mjs` + `?e2e=1` test hooks + screenshots in `artifacts/screenshots/`; console clean
+- [x] Reproducible icon generation; Windows NSIS installer built; unpacked exe smoke passed and screenshots inspected
+- [x] README: overview/screenshots, features, model equations/limitations, references, controls/scripts, packaging/signing notes, measured verification results
+- [x] Typecheck, 69 application tests, 2 smoke-CLI tests, production build, source smoke, Windows packaging, and packaged smoke passed; progress log updated
+
+**Phase 7 implementation notes:**
+- Source and packaged smoke use separate `artifacts/screenshots/{source,packaged}/` directories with a fresh run ID in `summary.json`. The CLI rejects stale results, wrong source/packaged mode, incomplete captures, renderer warnings/errors, and missing file/mission checks; it never recursively deletes an artifact directory.
+- Existing Phase 3–6 interaction checks are retained. Added full-cockpit captures for all three presets at entry/peak/late, exact 1440×900 and 1180×720 content viewport checks, and a measured 90-frame playback sample (recorded, not a hardware-independent performance assertion).
+- File tests exercise the real renderer → preload → IPC → disk path. Picker selections are scripted only when both `REENTRY_E2E=1` and `REENTRY_SMOKE_OUT` are set; no new filesystem IPC is exposed. Round-trip retains bank schedules; CSV shape/finiteness, canceled operations, malformed JSON, and write failure are checked. Native picker UI and installer install/uninstall remain manual checks.
+- Big Pickle QA identified a validator/evidence parity gap. The gate now requires all 24 named captures, all five file checks, exact wide/compact viewport evidence, and a finite positive 90-frame measurement (without imposing a cross-hardware FPS threshold). Regression tests reject every missing capture and missing/invalid evidence; both completed source/packaged reports passed the stricter gate.
+- Measured results, artifact identification, remaining manual/platform checks, and QA caveats are recorded in `docs/verification/phase7.md`. Phase 7 completion does not claim native-picker UI, installed-shortcut launch/uninstall, macOS/Linux verification, or code signing.
 
 **Definition of done (v1):** app installs/launches on Windows, runs all 3 presets, three synchronized screens render smoothly (no console errors, ~60 fps on the dev machine), every telemetry/chart/timeline element updates and scrubs, TPS degradation is visible and quantified, drawer edits recompute the twin, CSV/JSON export works, tests + typecheck + build + installer pass, README + this plan are accurate.
 
@@ -576,3 +583,4 @@ Icons: generate `build/icon.png` (1024², dark rounded square + glowing shield/s
 - **2026-12-29 — Phase 4 complete.** The synchronized Three.js close-up renders the capsule, surface heating and flux contours, recession and char, detached shock, and wake, with orbit controls and a thermal HUD. Typecheck, 66 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo screenshots inspected for the faint entry shock, bright detached shock and flux contours at peak, and dark char with no visible shock at cooldown. Next: Phase 5 Earth viewport.
 - **2026-12-29 — Phase 5 complete.** The Earth viewport renders the day-lit globe, great-circle route, and live capsule marker with two altitude scales and a follow camera. Typecheck, 69 tests, production build, and Electron smoke passed with zero renderer console errors/warnings. Apollo and skip-entry screenshots reviewed in production Electron. Next: Phase 6 mission drawer and polish.
 - **2026-12-29 — Phase 6 complete.** Mission setup now supports editable draft values, bank schedule preservation and override, derived readouts, and Apply with recompute/autoplay. Typecheck, 69 tests, production build, and Big Pickle's Electron smoke passed with no console errors/warnings. Smoke also covers invalid input, discard/reset, focus restoration, and existing panel controls. Compact drawer capture: `artifacts/smoke/compact-drawer.png`. Next: Phase 7 packaging and documentation.
+- **2026-12-30 — Phase 7 complete.** Pulled completed Phases 4–6 by clean fast-forward to `fb92841`, then added source/packaged E2E reporting, 24 screenshots per run, real preload/IPC/disk file checks with scripted picker selections, deterministic SVG→1024px icon generation, README/model/reference/platform documentation, and curated screenshots. Checks: typecheck ✓; 12 Vitest files / 69 tests ✓; 2 smoke-CLI tests ✓; build ✓; source smoke ✓; `dist:win` ✓; unpacked Windows smoke ✓. Both smoke reports show zero renderer warnings/errors and ~60 fps over 90 frames. Installer: `release/REENTRY-0.1.0-Setup.exe` (124,280,790 bytes, unsigned). Independent **Big Pickle** QA prompted stricter validation of every emitted capture/file/layout/performance check; targeted regression tests and both existing runtime reports passed the hardened gate. Detailed evidence and explicit manual/platform limits: `docs/verification/phase7.md`. Native OS dialogs and installer install/uninstall were not automated; macOS/Linux remain unverified. No release published or remote changes pushed as part of Phase 7.
